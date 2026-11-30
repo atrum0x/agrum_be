@@ -20,7 +20,9 @@ Read the **Lockout rules** and **Things that will surprise you** sections before
 │  Coolify (dashboard + Traefik proxy, gets HTTPS certificates itself)     │
 │                                                                          │
 │  Environment: production              Environment: uat                   │
-│  ├─ app  (branch main)                ├─ app  (branch uat)               │
+│  ├─ web  agrum_fe (branch main)       ├─ web  agrum_fe (branch uat)      │
+│  │   https://app.yourdomain           │   https://uat-app.yourdomain     │
+│  ├─ app  agrum_be (branch main)       ├─ app  agrum_be (branch uat)      │
 │  │   https://api.yourdomain           │   https://uat-api.yourdomain     │
 │  ├─ PostgreSQL 16 (private)           ├─ PostgreSQL 16 (private)         │
 │  └─ Redis/Valkey  (private)           └─ Redis/Valkey  (private)         │
@@ -29,9 +31,8 @@ Read the **Lockout rules** and **Things that will surprise you** sections before
         ▼                                            
   S3 bucket in another region (off-site backups)
 
-Web (Vercel):  app.yourdomain  → api.yourdomain
-               uat-app.yourdomain → uat-api.yourdomain
-Mobile app:    API_BASE_URL GitHub secret in agrum_mobile (currently → UAT)
+Web + API share one domain (app./api.), so the login cookie is same-site (SameSite=Lax).
+Mobile app:    API_BASE_URL per GitHub environment in agrum_mobile (uat / production)
 ```
 
 | Item | Value |
@@ -546,10 +547,11 @@ Don't press Deploy yet. Set the environment variables first (5.8).
 | PostgreSQL, **not public** | memory limit 1.5 GB | 512 MB |
 | Redis, **not public** | 256 MB | 256 MB |
 | App: GitHub `agrum_be`, build pack **Dockerfile**, port 8080 | branch `main`, `https://api.yourdomain`, 1.5 GB | branch `uat`, `https://uat-api.yourdomain`, 1 GB |
+| Web: GitHub `agrum_fe`, build pack **Dockerfile**, port 80 (5.9) | branch `main`, `https://app.yourdomain`, 64 MB | branch `uat`, `https://uat-app.yourdomain`, 64 MB |
 | Auto deploy | **off** (press Deploy) | on |
 | Scheduled backups | daily `0 2 * * *` to S3, keep 14 | optional |
 
-Memory budget: about 6 GB of the 8. The rest is for Coolify itself, the OS, and the Maven build that runs during each deploy.
+Memory budget: about 6 GB of the 8. The rest is for Coolify itself, the OS, and the build that runs during each deploy (Maven for the app, Node for the web, about 1 GB each). Don't deploy both environments at the same moment.
 
 ---
 
@@ -573,7 +575,7 @@ SUPERUSER_EMAIL=...
 SUPERUSER_PASSWORD=<long random>
 CORS_ALLOWED_ORIGINS=https://app.yourdomain           # uat: https://uat-app.yourdomain
 COOKIE_SECURE=true
-COOKIE_SAME_SITE=None
+COOKIE_SAME_SITE=Lax                                  # web and API on the same domain (5.9)
 JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75
 SPRING_JPA_SHOW_SQL=false
 SPRING_JPA_PROPERTIES_HIBERNATE_FORMAT_SQL=false
@@ -608,8 +610,8 @@ Why each matters:
 - **Different `JWT_SECRET` per environment.** If they matched, a UAT login token would also work on prod.
 - **`SPRING_DATA_REDIS_PASSWORD`.** Coolify's Redis has a password. `application.yml` only maps host and port, so the password goes in through Spring's own property name. Without it the app still runs (Redis fails open to Postgres), but every cache call fails quietly.
 - **`SPRING_JPA_SHOW_SQL=false`.** `application.yml` has `show-sql: true`. In prod it logs every query and fills the disk.
-- **`CORS_ALLOWED_ORIGINS`** must be the exact web URL: `https`, no trailing slash, no wildcard in prod. Several are allowed, separated by commas with no spaces, e.g. the UAT domain plus the Vercel preview URL while you move over: `https://uat-app.yourdomain,https://<project>.vercel.app`.
-- **Cookies.** The web app (Vercel) and the API are on different hosts, so the cookie must be `Secure` + `SameSite=None`.
+- **`CORS_ALLOWED_ORIGINS`** must be the exact web URL: `https`, no trailing slash, no wildcard in prod. Several are allowed, separated by commas with no spaces, e.g. the new web URL plus the old Vercel one while you move over: `https://uat-app.yourdomain,https://<project>.vercel.app`.
+- **Cookies.** The web (`app.yourdomain`) and the API (`api.yourdomain`) are different hosts but the **same site** (same registered domain), so `Secure` + `SameSite=Lax` works and browsers don't block it. Only if the web is on a *different* domain (e.g. still on `*.vercel.app`) does it need `SameSite=None`, which some browsers block as a third-party cookie.
 
 **Check the deploy worked:**
 ```
@@ -624,19 +626,49 @@ The **first** deploy takes 5–10 minutes (Maven downloads every dependency), an
 
 ### 5.9 Web + mobile
 
-**Vercel** (vercel.com → **Add New** → **Project** → import `agrum_fe`). Make two projects from the same repo:
+> [!NOTE]
+> **Why not Vercel:** Vercel's free Hobby plan is for personal, non-commercial use only. A client's app would need the paid Pro plan, while the VPS has room to spare. The web is a static site (HTML/JS/CSS) that the VPS serves with nginx, in the same Coolify environments as the API.
 
-| | prod | uat |
-|---|---|---|
-| Production Branch (Settings → Git) | `main` | `uat` |
-| Domain (Settings → Domains) | `app.yourdomain` | `uat-app.yourdomain` |
-| Env var `VITE_API_BASE_URL` (Settings → Environment Variables) | `https://api.yourdomain` | `https://uat-api.yourdomain` |
+`agrum_fe` has a `Dockerfile`: Node builds the app with pnpm, then nginx serves `dist/` (`nginx.conf`: every route falls back to `index.html`, the hashed `/assets/` are cached for a year, `index.html` is never cached, `/healthz` answers `ok`).
 
-- Adding a domain in Vercel shows the DNS record it wants (usually a **CNAME** `uat-app` → `cname.vercel-dns.com`). Add it at the registrar, the same way as 5.6.
-- `VITE_` variables are baked in **at build time**. After changing one, **redeploy** (Deployments → ⋯ → Redeploy), or the site keeps the old value.
-- The web URL must match the backend's `CORS_ALLOWED_ORIGINS` **exactly**.
+**Step 1. DNS:** at the registrar, an **A** record `uat-app` (prod: `app`) → the VPS IP, the same way as 5.6.
 
-**Mobile:** the `agrum_mobile` GitHub secret `API_BASE_URL` (repo → Settings → Secrets and variables → Actions) decides which backend Firebase builds talk to. Set it to `https://uat-api.yourdomain`, push to `main` to trigger a build, then install the new build from App Tester (it doesn't update by itself). Prod and UAT builds share one app ID, so a phone can hold only one of them. An Android "flavor" would fix that if it's ever needed.
+**Step 2. Let Coolify see the repo (once):** GitHub → Settings → Applications → the Coolify GitHub App → **Configure** → Repository access → add **`agrum_fe`** next to `agrum_be` → Save.
+
+**Step 3. The web app**, inside the environment (`uat`, later `production`) → **+ New** → **Private Repository (with GitHub App)** → pick `agrum_fe` →
+- **Branch:** `uat` (prod: `main`)
+- **Build Pack:** **Dockerfile**
+- **Ports Exposes:** `80`
+- **Domains:** `https://uat-app.yourdomain` (prod: `https://app.yourdomain`)
+- No "Ports Mappings" (same reason as 5.7).
+
+**Step 4. The API address, as a build variable.** Web app → **Environment Variables** → add
+
+```
+VITE_API_BASE_URL=https://uat-api.yourdomain          # prod: https://api.yourdomain
+```
+
+and tick **Build Variable** (Coolify may call it "Is Build Variable?" or "Available at Buildtime"). Vite bakes it into the files **when building**, so changing it means **Redeploy**. If it's missing, the build stops with "VITE_API_BASE_URL build variable is not set".
+
+**Step 5. Health check + memory:** Health check path `/healthz`, port `80`. Resource Limits → Maximum Memory Limit `64m`. Auto Deploy: on for UAT, off for prod (as for the API). Then **Deploy**: the first build takes 2–3 minutes.
+
+**Step 6. Tell the API about the web** (API app → Environment Variables, then **Redeploy** the API):
+```
+CORS_ALLOWED_ORIGINS=https://uat-app.yourdomain       # exact, no trailing slash
+COOKIE_SECURE=true
+COOKIE_SAME_SITE=Lax
+```
+
+**Step 7. Check it:**
+1. Open `https://uat-app.yourdomain` and log in.
+2. Go to a page such as Employees and press **F5**. It must reload the page, not show a 404 (the `index.html` fallback).
+3. Browser DevTools → Application → Cookies: `access_jwt` is on the API host with `Secure` and `SameSite=Lax`.
+
+**Moving off Vercel** (the old UAT web):
+1. While both run, `CORS_ALLOWED_ORIGINS` can list both, separated by a comma with no space: `https://uat-app.yourdomain,https://<project>.vercel.app`. The Vercel one only logs in with `COOKIE_SAME_SITE=None`, so test the new one with `Lax` and switch over.
+2. When the new web works, remove the Vercel URL from `CORS_ALLOWED_ORIGINS`, redeploy the API, and delete the Vercel project.
+
+**Mobile:** each Android flavor is its own app ("Agrum UAT", "Agrum"), so a phone can hold both. CI builds UAT on a push to `uat` and prod on a push to `main`. Each takes `API_BASE_URL` (and `FIREBASE_APP_ID`) from the matching **GitHub environment** in `agrum_mobile` (repo → Settings → Environments → `uat` / `production`): `https://uat-api.yourdomain` and `https://api.yourdomain`. Install new builds from App Tester; it doesn't update by itself. Details in `agrum_mobile/DISTRIBUTION.md`.
 
 ---
 
@@ -695,8 +727,8 @@ git push to uat ──► GitHub webhook ──► Coolify
 - Running the same tests locally: `./mvnw test -Dtest='!AgrumApplicationTests' -Dsurefire.failIfNoSpecifiedTests=false`.
 - The tests and the deploy run **in parallel**: a push to `uat` deploys even if the tests fail. Requiring the check on pull requests is what stops bad code before it's merged.
 - **What else deploys from git:**
-  - `agrum_fe`: Vercel builds each branch the same way.
-  - `agrum_mobile`: a GitHub Action builds the APK on push to `main` and sends it to Firebase App Distribution. It uses the `API_BASE_URL` secret.
+  - `agrum_fe`: Coolify builds its `Dockerfile` the same way (Node build, then nginx); UAT on push to `uat`, prod with the Deploy button.
+  - `agrum_mobile`: a GitHub Action builds the UAT app on push to `uat` and the prod app on push to `main`, and sends it to Firebase App Distribution. It uses `API_BASE_URL` from the matching GitHub environment.
 
 ---
 
@@ -739,7 +771,8 @@ git push to uat ──► GitHub webhook ──► Coolify
 | Prod got slow during a deploy | Maven builds the jar **on the VPS** (CPU + about 1–2 GB RAM) | Deploy prod at quiet hours. UAT deploys also share the CPU. |
 | Disk suddenly full, apps crash | Old Docker images, build cache, SQL logs, backups kept locally | Docker cleanup on (Servers → localhost → Docker Cleanup), `SPRING_JPA_SHOW_SQL=false`, `docker system prune -a` (section 9) |
 | Restoring the OVH backup wiped today's prod data | OVH backups restore the **whole VPS** (UAT + prod) to last night | To recover data only, restore the **Coolify Postgres backup** instead. |
-| Login works on UAT but not on prod (or the other way round) | Wrong `CORS_ALLOWED_ORIGINS` or cookie settings, or the web app points at the wrong API | Check the browser console for CORS errors. Check `VITE_API_BASE_URL` on that Vercel project. |
+| Login works on UAT but not on prod (or the other way round) | Wrong `CORS_ALLOWED_ORIGINS` or cookie settings, or the web app points at the wrong API | Check the browser console for CORS errors. Check the web app's `VITE_API_BASE_URL` build variable in Coolify (and redeploy the web after changing it). |
+| Web page refreshes to a 404, or shows an old version after a deploy | The web isn't served by `agrum_fe`'s nginx config, or the browser cached `index.html` | Check the web app uses the **Dockerfile** build pack (5.9). Hard-refresh once (Ctrl+F5); `index.html` is sent as `no-cache`, so this shouldn't repeat. |
 | Everyone logged out after a change | `JWT_SECRET` changed, or Redis/Postgres refresh sessions reset | Expected. Users log in again. |
 | New endpoint returns 403 for everyone except superuser | Access is data-driven: new endpoints must be added to a Permission Set | Add the projection to the right Permission Set in the web admin. |
 | Phone still talks to the old server | Firebase App Tester doesn't auto-update; the build was made with the old `API_BASE_URL` | Check the GitHub secret, rebuild, install the new build. |
