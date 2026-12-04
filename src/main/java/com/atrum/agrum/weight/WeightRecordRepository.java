@@ -160,7 +160,7 @@ public interface WeightRecordRepository extends JpaRepository<WeightRecord, UUID
 
     // JPQL, so the estate filter limits it to the user's sites; cancelled weighings excluded (Dashboard, FSD 2.2)
     @Query("""
-            SELECT COUNT(w) AS weighings, COALESCE(SUM(w.weightAfterVariance), 0) AS totalKg
+            SELECT COUNT(w) AS weighings, COALESCE(SUM(w.weightKg), 0) AS totalKg
             FROM WeightRecord w
             WHERE w.weighDate = :date AND w.lineState = com.atrum.agrum.weight.LineState.RECORDED
               AND (:employeeCode = '' OR w.employee.employeeCode = :employeeCode)

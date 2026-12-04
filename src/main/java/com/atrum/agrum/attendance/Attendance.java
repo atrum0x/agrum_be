@@ -18,7 +18,8 @@ import java.time.LocalDate;
 import java.util.UUID;
 
 /**
- * One row per worker per day. The working site is the estate_id,
+ * One row per worker per work type per day, and at most one with a weighed work type (FSD v2.8 CR-05,
+ * AT-02 / AT-20; the second is checked in AttendanceService). The working site is the estate_id,
  * so the estate filter limits attendance to the user's visible sites.
  */
 @Entity
@@ -26,8 +27,8 @@ import java.util.UUID;
         name = "attendance",
         uniqueConstraints = {
                 @UniqueConstraint(
-                        name = "uk_attendance_employee_day",
-                        columnNames = {"employee_code", "attendance_date"}
+                        name = "uk_attendance_employee_day_work_type",
+                        columnNames = {"employee_code", "attendance_date", "work_type_code"}
                 )
         },
         indexes = {
@@ -47,7 +48,8 @@ public class Attendance extends EstateSecuredEntity {
     @Column(name = "attendance_id", nullable = false, updatable = false)
     private UUID attendanceId;
 
-    // AT-11: today only. Worker and date can never be corrected
+    // AT-11 / AT-21: today, or the previous day for a Backdate Attendance work type (CR-07).
+    // Worker and date can never be corrected
     @Column(name = "attendance_date", nullable = false, updatable = false)
     private LocalDate attendanceDate;
 

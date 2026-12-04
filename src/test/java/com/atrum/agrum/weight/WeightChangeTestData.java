@@ -8,7 +8,7 @@ import java.time.LocalDate;
 import java.util.UUID;
 
 /**
- * E001's second weighing at S01 (+2%): 13.00 kg, 13.26 after variance.
+ * E001's second weighing at S01: 13.00 kg (no variance on weighings, CR-02).
  */
 final class WeightChangeTestData {
 
@@ -26,8 +26,6 @@ final class WeightChangeTestData {
         weight.setEntrySequence(2);
         weight.setOriginalWeightKg(new BigDecimal("13.00"));
         weight.setWeightKg(new BigDecimal("13.00"));
-        weight.setVariancePercent(new BigDecimal("2.00"));
-        weight.setWeightAfterVariance(new BigDecimal("13.26"));
         weight.setRowVersion(0);
         return weight;
     }

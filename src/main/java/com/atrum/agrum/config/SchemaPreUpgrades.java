@@ -78,6 +78,81 @@ class SchemaPreUpgrades {
         }
 
         addDivisions();
+        upgradeToFsd28();
+    }
+
+    /**
+     * FSD v2.8. CR-06: three norms replace the two qty norms (Day norm and Overweight full-day norm take
+     * the old full-day qty norm, Overweight half-day norm the old half-day one). CR-02: the variance %
+     * moves from the site to each of its divisions, and weighings no longer carry one. CR-07: work types
+     * get Backdate Attendance. Added here because Hibernate can't add NOT NULL columns to filled tables.
+     */
+    private void upgradeToFsd28() {
+        if (tableExists("estates") && columnExists("estates", "full_day_qty_kg")
+                && !columnExists("estates", "day_full_norm_kg")) {
+            jdbcTemplate.execute("""
+                    ALTER TABLE estates
+                        ADD COLUMN day_full_norm_kg NUMERIC(10,2),
+                        ADD COLUMN ow_full_norm_kg  NUMERIC(10,2),
+                        ADD COLUMN ow_half_norm_kg  NUMERIC(10,2)
+                    """);
+            int sites = jdbcTemplate.update("""
+                    UPDATE estates SET day_full_norm_kg = full_day_qty_kg,
+                                       ow_full_norm_kg  = full_day_qty_kg,
+                                       ow_half_norm_kg  = half_day_qty_kg
+                    """);
+            jdbcTemplate.execute("""
+                    ALTER TABLE estates
+                        ALTER COLUMN day_full_norm_kg SET NOT NULL,
+                        ALTER COLUMN ow_full_norm_kg  SET NOT NULL,
+                        ALTER COLUMN ow_half_norm_kg  SET NOT NULL
+                    """);
+            log.info("Schema upgrade: {} sites got the Day / Overweight norms from their qty norms", sites);
+        }
+        if (tableExists("divisions") && !columnExists("divisions", "variance_percent")) {
+            jdbcTemplate.execute("ALTER TABLE divisions ADD COLUMN variance_percent NUMERIC(6,2)");
+            int divisions = columnExists("estates", "variance_percent")
+                    ? jdbcTemplate.update("""
+                            UPDATE divisions d SET variance_percent = e.variance_percent
+                            FROM estates e WHERE e.id = d.estate_id
+                            """)
+                    : 0;
+            jdbcTemplate.execute("UPDATE divisions SET variance_percent = 0 WHERE variance_percent IS NULL");
+            jdbcTemplate.execute("ALTER TABLE divisions ALTER COLUMN variance_percent SET NOT NULL");
+            log.info("Schema upgrade: {} divisions got their site's variance %", divisions);
+        }
+        dropColumn("estates", "full_day_qty_kg");
+        dropColumn("estates", "half_day_qty_kg");
+        dropColumn("estates", "variance_percent");
+
+        // CR-05: one attendance per worker per work type per day; Hibernate adds the new key
+        if (tableExists("attendance")) {
+            jdbcTemplate.execute("ALTER TABLE attendance DROP CONSTRAINT IF EXISTS uk_attendance_employee_day");
+        }
+
+        if (tableExists("work_types") && !columnExists("work_types", "backdate_attendance")) {
+            jdbcTemplate.execute(
+                    "ALTER TABLE work_types ADD COLUMN backdate_attendance BOOLEAN NOT NULL DEFAULT FALSE");
+            log.info("Schema upgrade: added work_types.backdate_attendance");
+        }
+
+        // Weighings lose their variance; the stored summaries were built with it, so the next start
+        // reruns the daily summary for every date (no last run = every date with weighings)
+        if (columnExists("weight_records", "weight_after_variance")) {
+            dropColumn("weight_records", "weight_after_variance");
+            dropColumn("weight_records", "variance_percent");
+            if (tableExists("job_run_states")) {
+                jdbcTemplate.update("DELETE FROM job_run_states WHERE job_name = ?", "daily-weight-summary");
+            }
+            log.info("Schema upgrade: removed the variance from weighings; the daily summary reruns every date");
+        }
+    }
+
+    private void dropColumn(String table, String column) {
+        if (columnExists(table, column)) {
+            jdbcTemplate.execute("ALTER TABLE " + table + " DROP COLUMN " + column);
+            log.info("Schema upgrade: dropped {}.{}", table, column);
+        }
     }
 
     /**

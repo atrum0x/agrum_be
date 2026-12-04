@@ -36,6 +36,9 @@ public final class WeightMessages {
     public static final String DS_01_DATES = "Date From cannot be later than Date To.";
     public static final String DS_04_NO_RECORDS = "No records to export.";
 
+    // Division Daily Total (2.10)
+    public static final String DD_01_DATES_REQUIRED = "Please enter Date From and Date To.";
+
     private WeightMessages() {}
 
     public static String limitReached(int limit) {

@@ -68,8 +68,17 @@ public class Employee {
     @Column(name = "employee_category", nullable = false, length = 10)
     private AttendanceCategory employeeCategory;
 
+    // FSD v2.8 CR-01: a new person is saved INACTIVE (EmployeeService.create); only Activate makes them ACTIVE
     @Column(name = "employment_status", nullable = false, length = 30)
     private EmploymentStatus employmentStatus = EmploymentStatus.ACTIVE;
+
+    // The user who last activated the person (CR-01); null until activated, and for people from before v2.8
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "activated_by")
+    private AppUser activatedBy;
+
+    @Column(name = "activated_at")
+    private Instant activatedAt;
 
     @Column(name = "start_date")
     private LocalDate startDate;

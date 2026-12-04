@@ -45,12 +45,12 @@ public class WeightExportService {
     private static final String[] HISTORY_COLUMNS = {
             "Date", "Time", "Entry Sequence", "Worker EMP No", "Worker Name", "Employment Category",
             "Supervisor", "Site", "Division", "Field", "Work Type", "Entry Type", "Weight Picked (kg)",
-            "Variance (%)", "Weight After Variance (kg)", "Line State", "Approval Status",
+            "Line State", "Approval Status",
             "Requested By / At", "Change Comment", "Approved / Disapproved By / At", "Weight Record ID"
     };
     private static final String[] SUMMARY_COLUMNS = {
             "Date", "Worker EMP No", "Worker Name", "Employment Category", "Site", "Division", "Field",
-            "Work Type", "No. of Transactions", "Daily Total After Variance (kg)", "Day Classification",
+            "Work Type", "No. of Transactions", "Daily Total (kg)", "Day Classification",
             "Overweight (kg)", "Last Updated"
     };
 
@@ -88,8 +88,6 @@ public class WeightExportService {
                 w.text(orCode(row.workTypeName(), row.workType()));
                 w.text(label(row.entryType()));
                 w.decimal(row.weightKg(), Format.WEIGHT);
-                w.decimal(row.variancePercent(), Format.VARIANCE);
-                w.decimal(row.weightAfterVariance(), Format.WEIGHT);
                 w.text(label(row.lineState()));
                 w.text(label(row.approvalStatus()));
                 w.text(byAt(row.requestedBy(), row.requestedAt()));
@@ -186,7 +184,7 @@ public class WeightExportService {
 
     private enum Format {
         HEADER(null), TEXT(null), DATE("dd/mm/yyyy"), TIME("hh:mm"), DATE_TIME("dd/mm/yyyy hh:mm"),
-        INTEGER("0"), WEIGHT("0.00"), VARIANCE("+0.00;-0.00;0.00");
+        INTEGER("0"), WEIGHT("0.00");
 
         private final String pattern;
 

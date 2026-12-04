@@ -9,6 +9,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.HashSet;
 import java.util.List;
 
@@ -48,6 +50,7 @@ public class DivisionService {
         division.setEstateId(estateId);
         division.setDivisionCode(code);
         division.setDescription(requireDescription(request.description()));
+        division.setVariancePercent(requireVariance(request.variancePercent()));
         return DivisionDto.from(divisionRepository.save(division));
     }
 
@@ -55,6 +58,7 @@ public class DivisionService {
     public DivisionDto updateDivision(String estateId, String divisionCode, UpdateDivisionRequest request) {
         Division division = findInEstate(estateId, divisionCode);
         division.setDescription(requireDescription(request.description()));
+        division.setVariancePercent(requireVariance(request.variancePercent()));
         divisionRepository.saveAndFlush(division);
 
         String newCode = StringUtils.hasText(request.divisionCode()) ? requireCode(request.divisionCode()) : divisionCode;
@@ -109,6 +113,14 @@ public class DivisionService {
             throw new IllegalArgumentException("Division Code must be at most " + MAX_CODE_LENGTH + " characters.");
         }
         return trimmed;
+    }
+
+    // SB-18: plus or minus, up to 2 decimals, no range limit
+    private static BigDecimal requireVariance(BigDecimal variancePercent) {
+        if (variancePercent == null || variancePercent.stripTrailingZeros().scale() > 2) {
+            throw new IllegalArgumentException(SiteMessages.SB_18_DIVISION_VARIANCE);
+        }
+        return variancePercent.setScale(2, RoundingMode.HALF_UP);
     }
 
     private static String requireDescription(String description) {

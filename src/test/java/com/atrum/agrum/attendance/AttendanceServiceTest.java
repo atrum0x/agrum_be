@@ -17,6 +17,7 @@ import com.atrum.agrum.estate.Estate;
 import com.atrum.agrum.exception.InsufficientPermissionException;
 import com.atrum.agrum.field.Field;
 import com.atrum.agrum.security.PermissionChecker;
+import com.atrum.agrum.sundry.SundryRecordService;
 import com.atrum.agrum.user.AppUser;
 import com.atrum.agrum.user.UserService;
 import com.atrum.agrum.workType.WorkType;
@@ -81,6 +82,8 @@ class AttendanceServiceTest {
     private UserService userService;
     @Mock
     private PermissionChecker permissionChecker;
+    @Mock
+    private SundryRecordService sundryRecordService;
 
     private AttendanceService service;
     private AppUser supervisor;
@@ -90,7 +93,7 @@ class AttendanceServiceTest {
     @BeforeEach
     void setUp() {
         service = new AttendanceService(attendanceRepository, attendanceCorrectionRepository, employeeRepository,
-                siteValidator, userService, permissionChecker, Clock.fixed(NOW, COLOMBO));
+                siteValidator, userService, permissionChecker, sundryRecordService, Clock.fixed(NOW, COLOMBO));
 
         s01 = estate("S01");
         Estate s02 = estate("S02");
@@ -108,6 +111,13 @@ class AttendanceServiceTest {
         cp1.setDescription("North shed");
         when(siteValidator.resolve("S01", "PLUCKING", "D1", "CP1"))
                 .thenReturn(new AttendanceSite(s01, plucking, d1, cp1));
+        // Sundry work (FSD v2.8 section 11): Weeding, and Night Watcher with Backdate Attendance
+        when(siteValidator.resolve("S01", "WEEDING", "D1", "CP1"))
+                .thenReturn(new AttendanceSite(s01, workType("WEEDING", "Weeding", false, false), d1, cp1));
+        when(siteValidator.resolve("S01", "NIGHT", "D1", "CP1"))
+                .thenReturn(new AttendanceSite(s01, workType("NIGHT", "Night Watcher", false, true), d1, cp1));
+        when(siteValidator.resolve("S01", "PLUCK2", "D1", "CP1"))
+                .thenReturn(new AttendanceSite(s01, workType("PLUCK2", "Selective plucking", true, false), d1, cp1));
 
         supervisor = new AppUser();
         supervisor.setUsername("SUP01");
@@ -131,7 +141,7 @@ class AttendanceServiceTest {
             return found;
         });
         when(employeeRepository.findById(any())).thenAnswer(call -> Optional.ofNullable(employees.get(call.getArgument(0))));
-        when(attendanceRepository.findEmployeeCodesRecordedOn(any(), anyList())).thenReturn(List.of());
+        when(attendanceRepository.findMarkedOn(any(), anyList())).thenReturn(List.of());
         when(attendanceRepository.saveAllAndFlush(anyList())).thenAnswer(call -> call.getArgument(0));
     }
 
@@ -162,9 +172,9 @@ class AttendanceServiceTest {
 
     @Test
     void AT01_noWorkers_isRefused() {
-        assertThatThrownBy(() -> service.recordAttendance(new RecordAttendanceRequest("S01", "PLUCKING", "D1", "CP1", List.of())))
+        assertThatThrownBy(() -> service.recordAttendance(new RecordAttendanceRequest("S01", "PLUCKING", "D1", "CP1", List.of(), null)))
                 .hasMessage(AttendanceMessages.AT_01_NO_WORKERS);
-        assertThatThrownBy(() -> service.recordAttendance(new RecordAttendanceRequest("S01", "PLUCKING", "D1", "CP1", null)))
+        assertThatThrownBy(() -> service.recordAttendance(new RecordAttendanceRequest("S01", "PLUCKING", "D1", "CP1", null, null)))
                 .hasMessage(AttendanceMessages.AT_01_NO_WORKERS);
     }
 
@@ -176,18 +186,61 @@ class AttendanceServiceTest {
     }
 
     @Test
-    void TC32_AT02_workerAlreadyRecordedToday_isRefused() {
-        when(attendanceRepository.findEmployeeCodesRecordedOn(eq(TODAY), anyList())).thenReturn(List.of("E001"));
+    void TC41_AT02_workerAlreadyRecordedTodayForTheWorkType_isRefused() {
+        when(attendanceRepository.findMarkedOn(eq(TODAY), anyList()))
+                .thenReturn(List.of(AttendanceTestData.marked("E001", TODAY, "PLUCKING", true)));
 
         assertThatThrownBy(() -> service.recordAttendance(batch("E001", "E002")))
-                .hasMessage("Attendance has already been recorded today for Worker E001 (E001).");
+                .hasMessage("Worker E001 (E001) already has attendance for Plucking on this date.");
         verify(attendanceRepository, never()).saveAllAndFlush(anyList());
     }
 
     @Test
     void AT02_sameWorkerTwiceInOneBatch_isRefused() {
         assertThatThrownBy(() -> service.recordAttendance(batch("E001", "E002", "E001")))
-                .hasMessage("Attendance has already been recorded today for Worker E001 (E001).");
+                .hasMessage("Worker E001 (E001) already has attendance for Plucking on this date.");
+    }
+
+    @Test
+    void TC114_aWorkerWithPluckingCanAlsoBeMarkedForWeedingWhichCreatesASundryRecord() {
+        when(attendanceRepository.findMarkedOn(eq(TODAY), anyList()))
+                .thenReturn(List.of(AttendanceTestData.marked("E001", TODAY, "PLUCKING", true)));
+
+        assertThat(service.recordAttendance(batchOf("WEEDING", null, "E001"))).hasSize(1);
+
+        assertThat(savedRows().getFirst().getWorkTypeCode()).isEqualTo("WEEDING");
+        verify(sundryRecordService).createFor(anyList());
+    }
+
+    @Test
+    void TC115_AT20_aSecondWeighedWorkTypeOnTheSameDay_isRefused() {
+        when(attendanceRepository.findMarkedOn(eq(TODAY), anyList()))
+                .thenReturn(List.of(AttendanceTestData.marked("E001", TODAY, "PLUCKING", true)));
+
+        assertThatThrownBy(() -> service.recordAttendance(batchOf("PLUCK2", null, "E001")))
+                .hasMessage("Worker E001 (E001) already has attendance for a work type that is weighed on this date.");
+        verify(attendanceRepository, never()).saveAllAndFlush(anyList());
+    }
+
+    @Test
+    void TC118_nightWatcherCanBeRecordedForYesterdayOnTheWeb() {
+        service.recordAttendance(batchOf("NIGHT", TODAY.minusDays(1), "E001"));
+
+        Attendance row = savedRows().getFirst();
+        assertThat(row.getAttendanceDate()).isEqualTo(TODAY.minusDays(1));
+        assertThat(row.getRecordedAt()).isEqualTo(NOW);
+        verify(attendanceRepository).findMarkedOn(TODAY.minusDays(1), List.of("E001"));
+    }
+
+    @Test
+    void TC119_AT21_yesterdayForAWorkTypeWithoutBackdateOrTwoDaysBack_isRefused() {
+        assertThatThrownBy(() -> service.recordAttendance(batchOf("PLUCKING", TODAY.minusDays(1), "E001")))
+                .hasMessage(AttendanceMessages.AT_21_BACKDATE);
+        assertThatThrownBy(() -> service.recordAttendance(batchOf("NIGHT", TODAY.minusDays(2), "E001")))
+                .hasMessage(AttendanceMessages.AT_21_BACKDATE);
+        assertThatThrownBy(() -> service.recordAttendance(batchOf("NIGHT", TODAY.plusDays(1), "E001")))
+                .hasMessage(AttendanceMessages.AT_11_TODAY_ONLY);
+        verify(attendanceRepository, never()).saveAllAndFlush(anyList());
     }
 
     @Test
@@ -196,9 +249,9 @@ class AttendanceServiceTest {
                 .thenThrow(new DataIntegrityViolationException("uk_attendance_employee_date"));
 
         assertThatThrownBy(() -> service.recordAttendance(batch("E001")))
-                .hasMessage("Attendance has already been recorded today for Worker E001 (E001).");
+                .hasMessage("Worker E001 (E001) already has attendance for Plucking on this date.");
         assertThatThrownBy(() -> service.recordAttendance(batch("E001", "E002")))
-                .hasMessage("Attendance has already been recorded today for one of the selected workers.");
+                .hasMessage("One of the selected workers already has attendance for Plucking on this date.");
     }
 
     @Test
@@ -233,7 +286,7 @@ class AttendanceServiceTest {
     void AT08_missingCategoryOnOneWorker_isRefused() {
         RecordAttendanceRequest request = new RecordAttendanceRequest("S01", "PLUCKING", "D1", "CP1", List.of(
                 new AttendanceWorkerRequest("E001", AttendanceCategory.REGULAR),
-                new AttendanceWorkerRequest("E002", null)));
+                new AttendanceWorkerRequest("E002", null)), null);
 
         assertThatThrownBy(() -> service.recordAttendance(request))
                 .hasMessage("Worker E002 (E002): " + AttendanceMessages.AT_08_CATEGORY);
@@ -269,23 +322,33 @@ class AttendanceServiceTest {
     // ---- Worker picker ---------------------------------------------------------------------
 
     @Test
-    void TC32_pickerHidesWorkersAlreadyRecordedTodayOnAnySite() {
-        when(attendanceRepository.findAllEmployeeCodesRecordedOn(TODAY)).thenReturn(List.of("E001", "E005"));
+    void TC41_pickerListsWorkersAlreadyMarkedTodayWithTheirWorkTypes() {
+        when(attendanceRepository.findAllMarkedOn(List.of(TODAY))).thenReturn(List.of(
+                AttendanceTestData.marked("E001", TODAY, "PLUCKING", true),
+                AttendanceTestData.marked("E001", TODAY, "WEEDING", false)));
         // TC-33: the repository returns only Active workers employed today
         when(employeeRepository.findEmployedOn(EmploymentStatus.ACTIVE, TODAY, ""))
-                .thenReturn(List.of(employees.get("E001"), employees.get("E002"), employees.get("E005")));
+                .thenReturn(List.of(employees.get("E001"), employees.get("E002")));
 
-        List<AttendanceWorkerDto> workers = service.getAvailableWorkers("  ");
+        List<AttendanceWorkerDto> workers = service.getAvailableWorkers("  ", null);
 
-        assertThat(workers).extracting(AttendanceWorkerDto::employeeCode).containsExactly("E002");
-        assertThat(workers.getFirst().defaultEstateId()).isEqualTo("S01");
-        assertThat(workers.getFirst().defaultCategory()).isEqualTo(AttendanceCategory.REGULAR);
+        assertThat(workers).extracting(AttendanceWorkerDto::employeeCode).containsExactly("E001", "E002");
+        assertThat(workers.getFirst().marked()).extracting(m -> m.workType() + " " + m.weighingRequired())
+                .containsExactly("PLUCKING true", "WEEDING false");
+        assertThat(workers.get(1).marked()).isEmpty();
+        assertThat(workers.get(1).defaultEstateId()).isEqualTo("S01");
+        assertThat(workers.get(1).defaultCategory()).isEqualTo(AttendanceCategory.REGULAR);
     }
 
     @Test
-    void pickerSearchIsTrimmed() {
-        service.getAvailableWorkers("  E00 ");
+    void pickerSearchIsTrimmedAndTheDateIsTodayOrYesterday() {
+        service.getAvailableWorkers("  E00 ", null);
         verify(employeeRepository).findEmployedOn(EmploymentStatus.ACTIVE, TODAY, "E00");
+
+        service.getAvailableWorkers("", TODAY.minusDays(1));
+        verify(attendanceRepository).findAllMarkedOn(List.of(TODAY.minusDays(1)));
+        assertThatThrownBy(() -> service.getAvailableWorkers("", TODAY.minusDays(2)))
+                .hasMessage(AttendanceMessages.AT_21_BACKDATE);
     }
 
     // ---- Phone sync ------------------------------------------------------------------------
@@ -315,10 +378,27 @@ class AttendanceServiceTest {
     }
 
     @Test
-    void TC36_AT11_phoneDateSetToYesterday_isRefused() {
+    void TC36_AT21_phoneDateSetToYesterdayForAWorkTypeWithoutBackdate_isRefused() {
         // The phone says yesterday but its own clock time is today
         assertThatThrownBy(() -> service.recordSynced(phone("E001", TODAY.minusDays(1), NOW)))
-                .hasMessage(AttendanceMessages.AT_11_TODAY_ONLY);
+                .hasMessage(AttendanceMessages.AT_21_BACKDATE);
+    }
+
+    @Test
+    void TC118_phoneNightWatcherForYesterday_isAcceptedEvenWhenSentADayLater() {
+        // Recorded at 06:00 today for last night
+        Instant recordedAt = TODAY.atTime(6, 0).atZone(COLOMBO).toInstant();
+        assertThat(service.recordSynced(phone("E001", "NIGHT", TODAY.minusDays(1), recordedAt)).status())
+                .isEqualTo(SyncStatus.SENT);
+
+        // Recorded yesterday for the day before, sent today
+        Instant yesterday = TODAY.minusDays(1).atTime(6, 0).atZone(COLOMBO).toInstant();
+        assertThat(service.recordSynced(phone("E002", "NIGHT", TODAY.minusDays(2), yesterday)).status())
+                .isEqualTo(SyncStatus.SENT);
+        // But never two days before the day it was recorded
+        assertThatThrownBy(() -> service.recordSynced(phone("E003", "NIGHT", TODAY.minusDays(2), recordedAt)))
+                .hasMessage(AttendanceMessages.AT_21_BACKDATE);
+        verify(sundryRecordService, org.mockito.Mockito.times(2)).createFor(anyList());
     }
 
     @Test
@@ -330,7 +410,7 @@ class AttendanceServiceTest {
 
         assertThat(result.status()).isEqualTo(SyncStatus.SENT);
         assertThat(savedRows().getFirst().getAttendanceDate()).isEqualTo(TODAY.minusDays(1));
-        verify(attendanceRepository).findEmployeeCodesRecordedOn(TODAY.minusDays(1), List.of("E001"));
+        verify(attendanceRepository).findMarkedOn(TODAY.minusDays(1), List.of("E001"));
     }
 
     @Test
@@ -358,10 +438,11 @@ class AttendanceServiceTest {
 
     @Test
     void TC38_AT02_workerMarkedFromAnotherPhoneFirst_isRefused() {
-        when(attendanceRepository.findEmployeeCodesRecordedOn(TODAY, List.of("E001"))).thenReturn(List.of("E001"));
+        when(attendanceRepository.findMarkedOn(TODAY, List.of("E001")))
+                .thenReturn(List.of(AttendanceTestData.marked("E001", TODAY, "PLUCKING", true)));
 
         assertThatThrownBy(() -> service.recordSynced(phone("E001", TODAY, NOW)))
-                .hasMessage("Attendance has already been recorded today for Worker E001 (E001).");
+                .hasMessage("Worker E001 (E001) already has attendance for Plucking on this date.");
     }
 
     @Test
@@ -400,14 +481,32 @@ class AttendanceServiceTest {
     }
 
     private static RecordAttendanceRequest batch(String... codes) {
-        return new RecordAttendanceRequest("S01", "PLUCKING", "D1", "CP1", IntStream.range(0, codes.length)
+        return batchOf("PLUCKING", null, codes);
+    }
+
+    private static RecordAttendanceRequest batchOf(String workType, LocalDate date, String... codes) {
+        return new RecordAttendanceRequest("S01", workType, "D1", "CP1", IntStream.range(0, codes.length)
                 .mapToObj(i -> new AttendanceWorkerRequest(codes[i], AttendanceCategory.REGULAR))
-                .toList());
+                .toList(), date);
     }
 
     private static SyncAttendanceRecord phone(String code, LocalDate date, Instant recordedAt) {
-        return new SyncAttendanceRecord(UUID.randomUUID(), code, "S01", "PLUCKING", "D1", "CP1",
+        return phone(code, "PLUCKING", date, recordedAt);
+    }
+
+    private static SyncAttendanceRecord phone(String code, String workType, LocalDate date, Instant recordedAt) {
+        return new SyncAttendanceRecord(UUID.randomUUID(), code, "S01", workType, "D1", "CP1",
                 AttendanceCategory.REGULAR, date, recordedAt);
+    }
+
+    private static WorkType workType(String code, String name, boolean weighed, boolean backdate) {
+        WorkType workType = new WorkType();
+        workType.setEstateId("S01");
+        workType.setWorkTypeCode(code);
+        workType.setName(name);
+        workType.setWeighingRequired(weighed);
+        workType.setBackdateAttendance(backdate);
+        return workType;
     }
 
     private void worker(String code, Estate defaultEstate) {

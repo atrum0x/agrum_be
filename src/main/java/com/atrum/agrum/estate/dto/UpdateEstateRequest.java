@@ -6,8 +6,8 @@ public record UpdateEstateRequest(
         String name,
         String address,
         Boolean active,
-        BigDecimal fullDayQtyKg,
-        BigDecimal halfDayQtyKg,
-        Integer maxDailyTransactions,
-        BigDecimal variancePercent
+        BigDecimal dayFullNormKg,
+        BigDecimal owFullNormKg,
+        BigDecimal owHalfNormKg,
+        Integer maxDailyTransactions
 ) {}

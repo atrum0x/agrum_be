@@ -1,6 +1,5 @@
 package com.atrum.agrum.weight.dto;
 
-import java.math.BigDecimal;
 import java.util.UUID;
 
 /**
@@ -18,8 +17,6 @@ public record WeighableWorkerDto(
         String fieldDescription,
         String workType,
         String workTypeName,
-        // The site's current variance; the server applies its own value on save (CL-02)
-        BigDecimal variancePercent,
         // "Entries Today": entriesToday of dailyLimit; Save is blocked at the limit (WE-04)
         int entriesToday,
         int dailyLimit,

@@ -38,6 +38,8 @@ class DailyWeightSummaryServiceTest {
     @Mock
     private DailyWeightSummaryRepository dailyWeightSummaryRepository;
     @Mock
+    private DivisionDailyTotalRepository divisionDailyTotalRepository;
+    @Mock
     private JobRunStateRepository jobRunStateRepository;
     @Mock
     private UserService userService;
@@ -46,18 +48,21 @@ class DailyWeightSummaryServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new DailyWeightSummaryService(dailyWeightSummaryRepository, jobRunStateRepository,
+        service = new DailyWeightSummaryService(dailyWeightSummaryRepository, divisionDailyTotalRepository,
+                jobRunStateRepository,
                 userService, Clock.fixed(NOW, ZoneId.of("Asia/Colombo")));
     }
 
     @Test
     @SuppressWarnings("unchecked")
-    void TC62_TC63_rebuild_replacesTheDateWithClassifiedRows() {
+    void TC71_TC72_TC73_rebuild_replacesTheDateWithClassifiedRows() {
+        // Site norms (CR-06): Day Calculation 24; Overweight full-day 17, half-day 9. No variance (CR-02)
         when(dailyWeightSummaryRepository.calculateTotals(TODAY)).thenReturn(List.of(
-                total("E001", 2, "25.50"),
-                total("E002", 2, "16.66")));
+                total("E001", 2, "25.00"),
+                total("E002", 2, "17.00"),
+                total("E003", 1, "7.00")));
 
-        assertThat(service.rebuild(TODAY, NOW)).isEqualTo(2);
+        assertThat(service.rebuild(TODAY, NOW)).isEqualTo(3);
 
         InOrder order = inOrder(dailyWeightSummaryRepository);
         order.verify(dailyWeightSummaryRepository).deleteForDate(TODAY);
@@ -69,14 +74,53 @@ class DailyWeightSummaryServiceTest {
         assertThat(e001.getEstateId()).isEqualTo("S01");
         assertThat(e001.getAttendanceCategory()).isEqualTo(AttendanceCategory.REGULAR);
         assertThat(e001.getTransactionCount()).isEqualTo(2);
-        assertThat(e001.getDailyTotalKg()).isEqualTo("25.50");
+        assertThat(e001.getDailyTotalKg()).isEqualTo("25.00");
         assertThat(e001.getDayClassification()).isEqualTo(DayClassification.FULL_DAY);
-        assertThat(e001.getOverweightKg()).isEqualTo("2.50");
+        assertThat(e001.getOverweightKg()).isEqualTo("8.00");
         assertThat(e001.getCalculatedAt()).isEqualTo(NOW);
 
         DailyWeightSummary e002 = saved.getValue().get(1);
         assertThat(e002.getDayClassification()).isEqualTo(DayClassification.HALF_DAY);
-        assertThat(e002.getOverweightKg()).isEqualTo("4.66");
+        assertThat(e002.getOverweightKg()).isEqualTo("8.00");
+
+        DailyWeightSummary e003 = saved.getValue().get(2);
+        assertThat(e003.getDayClassification()).isEqualTo(DayClassification.HALF_DAY);
+        assertThat(e003.getOverweightKg()).isEqualTo("0.00");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void TC110_rebuild_writesEachDivisionsTotalWithItsVarianceAndZeroRows() {
+        when(divisionDailyTotalRepository.calculateTotals(TODAY)).thenReturn(List.of(
+                division("D1", "2.00", 10, 25, "250.00"),
+                division("D2", "-2.00", 1, 1, "180.40"),
+                division("D3", "1.50", 0, 0, "0")));
+
+        service.rebuild(TODAY, NOW);
+
+        InOrder order = inOrder(divisionDailyTotalRepository);
+        order.verify(divisionDailyTotalRepository).deleteForDate(TODAY);
+        ArgumentCaptor<List<DivisionDailyTotal>> saved = ArgumentCaptor.forClass(List.class);
+        order.verify(divisionDailyTotalRepository).saveAll(saved.capture());
+
+        DivisionDailyTotal d1 = saved.getValue().get(0);
+        assertThat(d1.getSummaryDate()).isEqualTo(TODAY);
+        assertThat(d1.getWorkerCount()).isEqualTo(10);
+        assertThat(d1.getTransactionCount()).isEqualTo(25);
+        assertThat(d1.getTotalWeightKg()).isEqualTo("250.00");
+        assertThat(d1.getVarianceKg()).isEqualTo("5.00");
+        assertThat(d1.getTotalAfterVarianceKg()).isEqualTo("255.00");
+        assertThat(d1.getCalculatedAt()).isEqualTo(NOW);
+
+        DivisionDailyTotal d2 = saved.getValue().get(1);
+        assertThat(d2.getVarianceKg()).isEqualTo("-3.61");
+        assertThat(d2.getTotalAfterVarianceKg()).isEqualTo("176.79");
+
+        // G: a division with nothing weighed still gets a row, with zeros
+        DivisionDailyTotal d3 = saved.getValue().get(2);
+        assertThat(d3.getTotalWeightKg()).isEqualTo("0.00");
+        assertThat(d3.getVarianceKg()).isEqualTo("0.00");
+        assertThat(d3.getTotalAfterVarianceKg()).isEqualTo("0.00");
     }
 
     @Test
@@ -104,8 +148,21 @@ class DailyWeightSummaryServiceTest {
             public String getAttendanceCategory() { return "REGULAR"; }
             public Long getTransactionCount() { return count; }
             public BigDecimal getDailyTotalKg() { return new BigDecimal(kg); }
-            public BigDecimal getFullDayQtyKg() { return new BigDecimal("23.00"); }
-            public BigDecimal getHalfDayQtyKg() { return new BigDecimal("12.00"); }
+            public BigDecimal getDayFullNormKg() { return new BigDecimal("24.00"); }
+            public BigDecimal getOwFullNormKg() { return new BigDecimal("17.00"); }
+            public BigDecimal getOwHalfNormKg() { return new BigDecimal("9.00"); }
+        };
+    }
+
+    private static DivisionDailyTotalRepository.DivisionTotal division(String code, String variance, long workers,
+                                                                        long transactions, String kg) {
+        return new DivisionDailyTotalRepository.DivisionTotal() {
+            public String getEstateId() { return "S01"; }
+            public String getDivisionCode() { return code; }
+            public BigDecimal getVariancePercent() { return new BigDecimal(variance); }
+            public Long getWorkerCount() { return workers; }
+            public Long getTransactionCount() { return transactions; }
+            public BigDecimal getTotalWeightKg() { return new BigDecimal(kg); }
         };
     }
 }

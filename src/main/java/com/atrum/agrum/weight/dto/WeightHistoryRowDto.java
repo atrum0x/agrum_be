@@ -44,8 +44,6 @@ public record WeightHistoryRowDto(
         BigDecimal originalWeightKg,
         // Weight in use
         BigDecimal weightKg,
-        BigDecimal variancePercent,
-        BigDecimal weightAfterVariance,
         LineState lineState,
         ApprovalStatus approvalStatus,
         Long changeId,
@@ -84,8 +82,6 @@ public record WeightHistoryRowDto(
                 record.getFaceSimilarity(),
                 record.getOriginalWeightKg(),
                 record.getWeightKg(),
-                record.getVariancePercent(),
-                record.getWeightAfterVariance(),
                 record.getLineState(),
                 record.getApprovalStatus(),
                 latest == null ? null : latest.getId(),

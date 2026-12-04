@@ -104,73 +104,86 @@ class SiteBasicDataValidationTest {
 
     @Test
     void aValidSiteIsSaved() {
-        Estate saved = estates.createEstate(site("S03", "Site Three", "23", "12", 2, "-2"));
+        Estate saved = estates.createEstate(site("S03", "Site Three", "24", "17", "9", 2));
 
         assertThat(saved.getId()).isEqualTo("S03");
-        assertThat(saved.getVariancePercent()).isEqualByComparingTo("-2.00");
+        assertThat(saved.getDayFullNormKg()).isEqualByComparingTo("24.00");
+        assertThat(saved.getOwFullNormKg()).isEqualByComparingTo("17.00");
+        assertThat(saved.getOwHalfNormKg()).isEqualByComparingTo("9.00");
         assertThat(saved.getActive()).isTrue();
     }
 
     @Test
     void siteCodeIsSavedInCapitals() {
-        assertThat(estates.createEstate(site(" s03 ", "Site", "23", "12", 2, "2")).getId()).isEqualTo("S03");
+        assertThat(estates.createEstate(site(" s03 ", "Site")).getId()).isEqualTo("S03");
     }
 
     @Test
     void SB01_siteCodeMandatoryAndUpTo20Characters() {
         for (String code : new String[]{null, " ", "S".repeat(21)}) {
-            assertThatThrownBy(() -> estates.createEstate(site(code, "Site", "23", "12", 2, "2")))
+            assertThatThrownBy(() -> estates.createEstate(site(code, "Site")))
                     .hasMessage(SiteMessages.SB_01_SITE_CODE);
         }
     }
 
     @Test
     void SB02_siteCodeMustBeUnique() {
-        assertThatThrownBy(() -> estates.createEstate(site("s01", "Site", "23", "12", 2, "2")))
+        assertThatThrownBy(() -> estates.createEstate(site("s01", "Site")))
                 .hasMessage(SiteMessages.SB_02_SITE_EXISTS);
         verify(estateRepository, never()).save(any());
     }
 
     @Test
     void SB03_siteNameMandatory() {
-        assertThatThrownBy(() -> estates.createEstate(site("S03", " ", "23", "12", 2, "2")))
+        assertThatThrownBy(() -> estates.createEstate(site("S03", " ")))
                 .hasMessage(SiteMessages.SB_03_SITE_NAME);
     }
 
     @Test
-    void SB04_fullDayAbove0WithAtMost2Decimals() {
-        for (String fullDay : new String[]{null, "0", "-1", "23.001"}) {
-            assertThatThrownBy(() -> estates.createEstate(site("S03", "Site", fullDay, "12", 2, "2")))
-                    .hasMessage(SiteMessages.SB_04_FULL_DAY);
+    void SB20_dayNormAbove0WithAtMost2Decimals() {
+        for (String dayFull : new String[]{null, "0", "-1", "24.001"}) {
+            assertThatThrownBy(() -> estates.createEstate(site("S03", "Site", dayFull, "17", "9", 2)))
+                    .hasMessage(SiteMessages.SB_20_DAY_FULL_NORM);
         }
     }
 
     @Test
-    void SB05_SB06_halfDayAbove0AndNotOverFullDay() {
-        assertThatThrownBy(() -> estates.createEstate(site("S03", "Site", "23", "0", 2, "2")))
-                .hasMessage(SiteMessages.SB_05_HALF_DAY);
-        assertThatThrownBy(() -> estates.createEstate(site("S03", "Site", "23", "23.5", 2, "2")))
-                .hasMessage(SiteMessages.SB_06_HALF_OVER_FULL);
+    void SB21_overweightFullDayNormAbove0WithAtMost2Decimals() {
+        for (String owFull : new String[]{null, "0", "-1", "17.001"}) {
+            assertThatThrownBy(() -> estates.createEstate(site("S03", "Site", "24", owFull, "9", 2)))
+                    .hasMessage(SiteMessages.SB_21_OW_FULL_NORM);
+        }
+    }
+
+    @Test
+    void TC15_SB22_overweightHalfDayNormAbove0AndNotOverTheFullDayOne() {
+        assertThatThrownBy(() -> estates.createEstate(site("S03", "Site", "24", "17", "0", 2)))
+                .hasMessage(SiteMessages.SB_22_OW_HALF_NORM);
+        assertThatThrownBy(() -> estates.createEstate(site("S03", "Site", "24", "17", "17.5", 2)))
+                .hasMessage(SiteMessages.SB_22_OW_HALF_NORM);
         // Equal is allowed
-        assertThat(estates.createEstate(site("S03", "Site", "23", "23", 2, "2"))).isNotNull();
+        assertThat(estates.createEstate(site("S03", "Site", "24", "17", "17", 2))).isNotNull();
     }
 
     @Test
     void SB07_maxTransactionsAtLeast1() {
         for (Integer max : new Integer[]{null, 0, -1}) {
-            assertThatThrownBy(() -> estates.createEstate(site("S03", "Site", "23", "12", max, "2")))
+            assertThatThrownBy(() -> estates.createEstate(site("S03", "Site", "24", "17", "9", max)))
                     .hasMessage(SiteMessages.SB_07_MAX_TRANSACTIONS);
         }
     }
 
     @Test
-    void SB08_varianceMandatoryWithAtMost2DecimalsAndNoRangeLimit() {
+    void TC17_TC108_SB18_divisionVarianceMandatoryWithAtMost2DecimalsAndNoRangeLimit() {
         for (String variance : new String[]{null, "2.125"}) {
-            assertThatThrownBy(() -> estates.createEstate(site("S03", "Site", "23", "12", 2, variance)))
-                    .hasMessage(SiteMessages.SB_08_VARIANCE);
+            assertThatThrownBy(() -> divisions.createDivision("S01",
+                    new CreateDivisionRequest("D3", "East", decimal(variance))))
+                    .hasMessage(SiteMessages.SB_18_DIVISION_VARIANCE);
         }
-        assertThat(estates.createEstate(site("S03", "Site", "23", "12", 2, "150.50")).getVariancePercent())
-                .isEqualByComparingTo("150.50");
+        assertThat(divisions.createDivision("S01", new CreateDivisionRequest("D3", "East", decimal("-2.5")))
+                .variancePercent()).isEqualByComparingTo("-2.50");
+        assertThat(divisions.createDivision("S01", new CreateDivisionRequest("D4", "West", decimal("150.50")))
+                .variancePercent()).isEqualByComparingTo("150.50");
     }
 
     @Test
@@ -238,7 +251,7 @@ class SiteBasicDataValidationTest {
     void SB11_workTypeNameUniqueWithinTheSite() {
         when(workTypeRepository.nameExists("S01", "Plucking", "WT02")).thenReturn(true);
 
-        assertThatThrownBy(() -> workTypes.createWorkType("S01", new CreateWorkTypeRequest("WT02", "Plucking", true)))
+        assertThatThrownBy(() -> workTypes.createWorkType("S01", new CreateWorkTypeRequest("WT02", "Plucking", true, false)))
                 .hasMessage(SiteMessages.SB_11_WORK_TYPE_EXISTS);
     }
 
@@ -246,15 +259,15 @@ class SiteBasicDataValidationTest {
     void TC99_SB16_workTypeIdMandatoryUniqueWithinTheSiteAndInCapitals() {
         when(workTypeRepository.existsById(new WorkTypeId("S01", "WT01"))).thenReturn(true);
 
-        assertThatThrownBy(() -> workTypes.createWorkType("S01", new CreateWorkTypeRequest(" ", "Plucking", true)))
+        assertThatThrownBy(() -> workTypes.createWorkType("S01", new CreateWorkTypeRequest(" ", "Plucking", true, false)))
                 .hasMessage("Please enter the Work Type ID.");
-        assertThatThrownBy(() -> workTypes.createWorkType("S01", new CreateWorkTypeRequest("wt01", "Plucking", true)))
+        assertThatThrownBy(() -> workTypes.createWorkType("S01", new CreateWorkTypeRequest("wt01", "Plucking", true, false)))
                 .hasMessage(SiteMessages.SB_16_WORK_TYPE_ID_EXISTS);
         assertThatThrownBy(() -> workTypes.createWorkType("S01",
-                new CreateWorkTypeRequest("W".repeat(21), "Plucking", true)))
+                new CreateWorkTypeRequest("W".repeat(21), "Plucking", true, false)))
                 .hasMessageContaining("at most 20");
         // Both sites can have WT01
-        assertThat(workTypes.createWorkType("S02", new CreateWorkTypeRequest("wt01", " Plucking ", true)))
+        assertThat(workTypes.createWorkType("S02", new CreateWorkTypeRequest("wt01", " Plucking ", true, false)))
                 .satisfies(created -> {
                     assertThat(created.workTypeCode()).isEqualTo("WT01");
                     assertThat(created.name()).isEqualTo("Plucking");
@@ -267,10 +280,10 @@ class SiteBasicDataValidationTest {
         when(workTypeRepository.findInEstate("S01", "WT01")).thenReturn(Optional.of(plucking));
         when(workTypeRepository.isUsedInAttendance("S01", List.of("WT01"))).thenReturn(true);
 
-        assertThatThrownBy(() -> workTypes.updateWorkType("S01", "WT01", new UpdateWorkTypeRequest("Tea plucking", true)))
+        assertThatThrownBy(() -> workTypes.updateWorkType("S01", "WT01", new UpdateWorkTypeRequest("Tea plucking", true, false)))
                 .hasMessage(SiteMessages.SB_12_IN_USE);
         // Weighing Required can still change
-        workTypes.updateWorkType("S01", "WT01", new UpdateWorkTypeRequest("Plucking", false));
+        workTypes.updateWorkType("S01", "WT01", new UpdateWorkTypeRequest("Plucking", false, false));
         assertThat(plucking.isWeighingRequired()).isFalse();
     }
 
@@ -278,14 +291,14 @@ class SiteBasicDataValidationTest {
     void TC98_SB15_divisionCodeUniqueWithinTheSiteWithDescription() {
         when(divisionRepository.existsById(new DivisionId("S01", "D1"))).thenReturn(true);
 
-        assertThatThrownBy(() -> divisions.createDivision("S01", new CreateDivisionRequest("D1", "North")))
+        assertThatThrownBy(() -> divisions.createDivision("S01", new CreateDivisionRequest("D1", "North", BigDecimal.ONE)))
                 .hasMessage(SiteMessages.SB_15_DIVISION_EXISTS);
-        assertThatThrownBy(() -> divisions.createDivision("S01", new CreateDivisionRequest(" ", "North")))
+        assertThatThrownBy(() -> divisions.createDivision("S01", new CreateDivisionRequest(" ", "North", BigDecimal.ONE)))
                 .hasMessage("Please enter the Division Code.");
-        assertThatThrownBy(() -> divisions.createDivision("S01", new CreateDivisionRequest("D3", " ")))
+        assertThatThrownBy(() -> divisions.createDivision("S01", new CreateDivisionRequest("D3", " ", BigDecimal.ONE)))
                 .hasMessage("Please enter the Division Description.");
         // Another site can have its own D1
-        assertThat(divisions.createDivision("S02", new CreateDivisionRequest("D1", "North")).divisionCode())
+        assertThat(divisions.createDivision("S02", new CreateDivisionRequest("D1", "North", BigDecimal.ONE)).divisionCode())
                 .isEqualTo("D1");
     }
 
@@ -311,7 +324,7 @@ class SiteBasicDataValidationTest {
 
         assertThatThrownBy(() -> divisions.deleteDivisions("S01", List.of("D1")))
                 .hasMessage(SiteMessages.SB_12_IN_USE);
-        assertThatThrownBy(() -> divisions.updateDivision("S01", "D1", new UpdateDivisionRequest("D9", "North")))
+        assertThatThrownBy(() -> divisions.updateDivision("S01", "D1", new UpdateDivisionRequest("D9", "North", BigDecimal.ONE)))
                 .hasMessage(SiteMessages.SB_12_IN_USE);
         verify(divisionRepository, never()).changeCode(anyString(), anyString(), anyString());
     }
@@ -320,7 +333,7 @@ class SiteBasicDataValidationTest {
     void anUnusedDivisionCanChangeItsCode() {
         when(divisionRepository.findInEstate("S01", "D9")).thenReturn(Optional.of(division("S01", "D9")));
 
-        assertThat(divisions.updateDivision("S01", "D1", new UpdateDivisionRequest("D9", "North")).divisionCode())
+        assertThat(divisions.updateDivision("S01", "D1", new UpdateDivisionRequest("D9", "North", BigDecimal.ONE)).divisionCode())
                 .isEqualTo("D9");
         verify(divisionRepository).changeCode(eq("S01"), eq("D1"), eq("D9"));
     }
@@ -358,14 +371,31 @@ class SiteBasicDataValidationTest {
         when(workTypeRepository.findInEstate("S01", "PLUCKING")).thenReturn(Optional.of(plucking));
         when(workTypeRepository.isWeighedOn("S01", "PLUCKING", TODAY)).thenReturn(true);
 
-        assertThatThrownBy(() -> workTypes.updateWorkType("S01", "PLUCKING", new UpdateWorkTypeRequest("Plucking", false)))
+        assertThatThrownBy(() -> workTypes.updateWorkType("S01", "PLUCKING", new UpdateWorkTypeRequest("Plucking", false, false)))
                 .hasMessage(SiteMessages.SB_13_WEIGHED_TODAY);
         assertThat(plucking.isWeighingRequired()).isTrue();
 
         // Turning it on is always allowed; with no weighing today it can be turned off
         when(workTypeRepository.isWeighedOn("S01", "PLUCKING", TODAY)).thenReturn(false);
-        workTypes.updateWorkType("S01", "PLUCKING", new UpdateWorkTypeRequest("Plucking", false));
+        workTypes.updateWorkType("S01", "PLUCKING", new UpdateWorkTypeRequest("Plucking", false, false));
         assertThat(plucking.isWeighingRequired()).isFalse();
+    }
+
+    @Test
+    void TC120_SB19_backdateAttendanceOnlyForWorkTypesThatAreNotWeighed() {
+        assertThatThrownBy(() -> workTypes.createWorkType("S01", new CreateWorkTypeRequest("PLUCK2", "Pluck", true, true)))
+                .hasMessage(SiteMessages.SB_19_BACKDATE_WEIGHED);
+        assertThat(workTypes.createWorkType("S01", new CreateWorkTypeRequest("NIGHT", "Night Watcher", false, true))
+                .backdateAttendance()).isTrue();
+
+        WorkType night = workType("NIGHT", "Night Watcher", false);
+        night.setBackdateAttendance(true);
+        when(workTypeRepository.findInEstate("S01", "NIGHT")).thenReturn(Optional.of(night));
+        // Turning weighing on while backdate stays on is refused
+        assertThatThrownBy(() -> workTypes.updateWorkType("S01", "NIGHT",
+                new UpdateWorkTypeRequest("Night Watcher", true, true)))
+                .hasMessage(SiteMessages.SB_19_BACKDATE_WEIGHED);
+        assertThat(night.isWeighingRequired()).isFalse();
     }
 
     private static Division division(String estateId, String code) {
@@ -394,12 +424,17 @@ class SiteBasicDataValidationTest {
         return workType;
     }
 
-    private static CreateEstateRequest site(String id, String name, String fullDay, String halfDay,
-                                            Integer max, String variance) {
-        return new CreateEstateRequest(id, name, null, null,
-                fullDay == null ? null : new BigDecimal(fullDay),
-                halfDay == null ? null : new BigDecimal(halfDay),
-                max,
-                variance == null ? null : new BigDecimal(variance));
+    // Norms: Day Calculation full-day, Overweight full-day, Overweight half-day (CR-06)
+    private static CreateEstateRequest site(String id, String name, String dayFull, String owFull, String owHalf,
+                                            Integer max) {
+        return new CreateEstateRequest(id, name, null, null, decimal(dayFull), decimal(owFull), decimal(owHalf), max);
+    }
+
+    private static CreateEstateRequest site(String id, String name) {
+        return site(id, name, "24", "17", "9", 2);
+    }
+
+    private static BigDecimal decimal(String value) {
+        return value == null ? null : new BigDecimal(value);
     }
 }

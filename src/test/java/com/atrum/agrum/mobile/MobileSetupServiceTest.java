@@ -1,6 +1,7 @@
 package com.atrum.agrum.mobile;
 
 import com.atrum.agrum.attendance.AttendanceCategory;
+import com.atrum.agrum.attendance.AttendanceTestData;
 import com.atrum.agrum.attendance.AttendanceRepository;
 import com.atrum.agrum.division.Division;
 import com.atrum.agrum.division.DivisionRepository;
@@ -124,10 +125,12 @@ class MobileSetupServiceTest {
         worker.setHomeEstate(s02);
         worker.setEmployeeCategory(AttendanceCategory.REGULAR);
         when(employeeRepository.findEmployedOn(EmploymentStatus.ACTIVE, TODAY, "")).thenReturn(List.of(worker));
-        when(attendanceRepository.findAllEmployeeCodesRecordedOn(TODAY)).thenReturn(List.of("E002", "E002"));
+        when(attendanceRepository.findAllMarkedOn(List.of(TODAY.minusDays(1), TODAY))).thenReturn(List.of(
+                AttendanceTestData.marked("E002", TODAY, "PLUCKING", true),
+                AttendanceTestData.marked("E003", TODAY.minusDays(1), "NIGHT", false)));
         when(weighingService.getWeighableWorkers("")).thenReturn(List.of(new WeighableWorkerDto("E002", "Sunil Silva",
                 UUID.fromString("6f1c2a3e-0000-4000-8000-000000000001"), "S01", "Site S01", "D1", "North", "CP1",
-                "North shed", "PLUCKING", "Plucking", new BigDecimal("2.00"), 1, 2, 1)));
+                "North shed", "PLUCKING", "Plucking", 1, 2, 1)));
     }
 
     @Test
@@ -152,7 +155,10 @@ class MobileSetupServiceTest {
             assertThat(w.employeeCode()).isEqualTo("E001");
             assertThat(w.defaultEstateId()).isEqualTo("S02");
         });
-        assertThat(setup.attendedToday()).containsExactly("E002");
+        // Today and yesterday (backdate), with the work type (CR-05, CR-07)
+        assertThat(setup.markedAttendance()).extracting(m -> m.employeeCode() + " " + m.workType()
+                        + " " + m.attendanceDate() + " " + m.weighingRequired())
+                .containsExactly("E002 PLUCKING " + TODAY + " true", "E003 NIGHT " + TODAY.minusDays(1) + " false");
         // The weighing screen's offline list (FSD 2.7, 5.4)
         assertThat(setup.weighableToday()).singleElement().satisfies(w -> {
             assertThat(w.employeeCode()).isEqualTo("E002");
@@ -176,10 +182,10 @@ class MobileSetupServiceTest {
         estate.setId(id);
         estate.setName("Site " + id);
         estate.setActive(active);
-        estate.setVariancePercent(new BigDecimal("2.00"));
         estate.setMaxDailyTransactions(2);
-        estate.setFullDayQtyKg(new BigDecimal("23.00"));
-        estate.setHalfDayQtyKg(new BigDecimal("12.00"));
+        estate.setDayFullNormKg(new BigDecimal("24.00"));
+        estate.setOwFullNormKg(new BigDecimal("17.00"));
+        estate.setOwHalfNormKg(new BigDecimal("9.00"));
         return estate;
     }
 }

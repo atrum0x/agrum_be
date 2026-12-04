@@ -8,6 +8,7 @@ import com.atrum.agrum.division.Division;
 import com.atrum.agrum.employee.Employee;
 import com.atrum.agrum.estate.Estate;
 import com.atrum.agrum.field.Field;
+import com.atrum.agrum.sundry.SundryRecordService;
 import com.atrum.agrum.user.AppUser;
 import com.atrum.agrum.user.UserService;
 import com.atrum.agrum.weight.WeightRecordRepository;
@@ -24,12 +25,14 @@ import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -53,6 +56,8 @@ class AttendanceCorrectionServiceTest {
     private WeightRecordRepository weightRecordRepository;
     @Mock
     private UserService userService;
+    @Mock
+    private SundryRecordService sundryRecordService;
 
     private AttendanceCorrectionService service;
     private Attendance attendance;
@@ -61,7 +66,7 @@ class AttendanceCorrectionServiceTest {
     @BeforeEach
     void setUp() {
         service = new AttendanceCorrectionService(attendanceRepository, attendanceCorrectionRepository,
-                siteValidator, weightRecordRepository, userService, JsonMapper.builder().build());
+                siteValidator, weightRecordRepository, userService, sundryRecordService, JsonMapper.builder().build());
 
         Estate s01 = new Estate();
         s01.setId("S01");
@@ -74,6 +79,11 @@ class AttendanceCorrectionServiceTest {
                 .thenReturn(new AttendanceSite(s01, plucking, D1, cp1));
         when(siteValidator.resolve("S01", "PLUCKING", "D1", "CP2"))
                 .thenReturn(new AttendanceSite(s01, plucking, D1, field("CP2")));
+        WorkType weeding = new WorkType();
+        weeding.setWorkTypeCode("WEEDING");
+        weeding.setName("Weeding");
+        when(siteValidator.resolve("S01", "WEEDING", "D1", "CP1"))
+                .thenReturn(new AttendanceSite(s01, weeding, D1, cp1));
 
         Employee employee = new Employee();
         employee.setEmployeeCode("E001");
@@ -118,6 +128,9 @@ class AttendanceCorrectionServiceTest {
         assertThat(history.getNewValues()).contains("\"fieldCode\":\"CP2\"");
         // "Last Corrected By" in the list
         assertThat(dto).isNotNull();
+        // CR-04: the Sundry Record follows the correction
+        verify(sundryRecordService).afterCorrection(eq(attendance), any(), any(),
+                eq("Worker moved to the south shed"), eq(admin));
     }
 
     @Test
@@ -184,11 +197,38 @@ class AttendanceCorrectionServiceTest {
         service.deleteAttendance(attendance.getAttendanceId(), new DeleteAttendanceRequest("Wrong worker ticked", 3));
 
         verify(attendanceRepository).delete(attendance);
+        verify(sundryRecordService).beforeDelete(attendance.getAttendanceId(), "Wrong worker ticked", admin);
         AttendanceCorrection history = savedCorrection();
         assertThat(history.getAction()).isEqualTo(CorrectionAction.DELETE);
         assertThat(history.getAttendanceId()).isEqualTo(attendance.getAttendanceId());
         assertThat(history.getOldValues()).contains("E001");
         assertThat(history.getNewValues()).isNull();
+    }
+
+    @Test
+    void TC121_AT22_correctingToAWorkTypeTheWorkerAlreadyHasThatDay_isRefused() {
+        // E001's Weeding attendance is corrected to Plucking, but E001 already has Plucking that day
+        WorkType weeding = new WorkType();
+        weeding.setWorkTypeCode("WEEDING");
+        attendance.setWorkType(weeding);
+        when(attendanceRepository.findMarkedOn(attendance.getAttendanceDate(), List.of("E001"))).thenReturn(List.of(
+                AttendanceTestData.marked(attendance.getAttendanceId(), "E001", attendance.getAttendanceDate(), "WEEDING", false),
+                AttendanceTestData.marked("E001", attendance.getAttendanceDate(), "PLUCKING", true)));
+
+        assertThatThrownBy(() -> service.correctAttendance(attendance.getAttendanceId(),
+                request("CP1", AttendanceCategory.REGULAR, "Was plucking", 3)))
+                .hasMessage(AttendanceMessages.AT_22_CORRECTION_CLASH);
+        verify(attendanceRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void AT22_theAttendanceBeingCorrectedDoesNotClashWithItself() {
+        when(attendanceRepository.findMarkedOn(attendance.getAttendanceDate(), List.of("E001"))).thenReturn(List.of(
+                AttendanceTestData.marked(attendance.getAttendanceId(), "E001", attendance.getAttendanceDate(), "PLUCKING", true)));
+
+        service.correctAttendance(attendance.getAttendanceId(), request("CP2", AttendanceCategory.REGULAR, "Moved", 3));
+
+        verify(attendanceRepository).saveAndFlush(attendance);
     }
 
     @Test

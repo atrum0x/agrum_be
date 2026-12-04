@@ -40,8 +40,7 @@ public class WeightApprovalService {
     }
 
     /**
-     * Correction: the weight in use becomes the requested one, recalculated with the weighing's
-     * saved variance; the original weight never changes. Cancellation: the weighing stops counting
+     * Correction: the weight in use becomes the requested one; the original weight never changes. Cancellation: the weighing stops counting
      * toward totals and the daily limit, and can't be changed again.
      */
     @Transactional
@@ -51,8 +50,6 @@ public class WeightApprovalService {
         WeightRecord weight = request.getWeight();
         if (request.getChangeType() == ChangeType.CORRECTION) {
             weight.setWeightKg(request.getProposedWeightKg());
-            weight.setWeightAfterVariance(
-                    WeightCalculator.afterVariance(request.getProposedWeightKg(), weight.getVariancePercent()));
         } else {
             weight.setLineState(LineState.CANCELLED);
         }

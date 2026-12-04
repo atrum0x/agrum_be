@@ -19,7 +19,7 @@ public interface DailyWeightSummaryRepository extends JpaRepository<DailyWeightS
     /**
      * One worker's totals for a day, as the 10 pm job needs them. Non-cancelled weighings
      * of weighing-required work types only; site, division, field, work type and category
-     * come from the day's attendance; qty norms are the site's current ones (D-05).
+     * come from the day's attendance; norms are the site's current ones (D-05, CR-06).
      */
     interface DailyTotal {
         String getEmployeeCode();
@@ -30,8 +30,9 @@ public interface DailyWeightSummaryRepository extends JpaRepository<DailyWeightS
         String getAttendanceCategory();
         Long getTransactionCount();
         BigDecimal getDailyTotalKg();
-        BigDecimal getFullDayQtyKg();
-        BigDecimal getHalfDayQtyKg();
+        BigDecimal getDayFullNormKg();
+        BigDecimal getOwFullNormKg();
+        BigDecimal getOwHalfNormKg();
     }
 
     // Native: the job has no logged-in user and must see every site
@@ -43,9 +44,10 @@ public interface DailyWeightSummaryRepository extends JpaRepository<DailyWeightS
                    a.work_type_code             AS "workTypeCode",
                    a.attendance_category        AS "attendanceCategory",
                    COUNT(*)                     AS "transactionCount",
-                   SUM(w.weight_after_variance) AS "dailyTotalKg",
-                   e.full_day_qty_kg            AS "fullDayQtyKg",
-                   e.half_day_qty_kg            AS "halfDayQtyKg"
+                   SUM(w.weight_kg)             AS "dailyTotalKg",
+                   e.day_full_norm_kg           AS "dayFullNormKg",
+                   e.ow_full_norm_kg            AS "owFullNormKg",
+                   e.ow_half_norm_kg            AS "owHalfNormKg"
             FROM weight_records w
             JOIN attendance a ON a.attendance_id = w.attendance_id
             JOIN work_types wt ON wt.estate_id = a.estate_id AND wt.work_type_code = a.work_type_code
@@ -54,7 +56,7 @@ public interface DailyWeightSummaryRepository extends JpaRepository<DailyWeightS
               AND w.line_state = 'RECORDED'
               AND wt.weighing_required = TRUE
             GROUP BY w.employee_code, a.estate_id, a.division_code, a.field_code, a.work_type_code,
-                     a.attendance_category, e.full_day_qty_kg, e.half_day_qty_kg
+                     a.attendance_category, e.day_full_norm_kg, e.ow_full_norm_kg, e.ow_half_norm_kg
             """, nativeQuery = true)
     List<DailyTotal> calculateTotals(@Param("date") LocalDate date);
 

@@ -86,7 +86,6 @@ public class WeighingService {
                             attendance.getField().getDescription(),
                             attendance.getWorkTypeCode(),
                             attendance.getWorkType().getName(),
-                            WeightCalculator.variance(estate.getVariancePercent()),
                             count == null ? 0 : count.getActiveCount().intValue(),
                             estate.getMaxDailyTransactions(),
                             count == null || count.getLastSequence() == null ? 0 : count.getLastSequence());
@@ -166,7 +165,6 @@ public class WeighingService {
         // WE-10: never reused, so cancelled weighings count too
         int entrySequence = weightRecordRepository.maxSequence(employeeCode, weighDate) + 1;
 
-        BigDecimal variance = varianceFor(request, estate);
         WeightRecord record = new WeightRecord();
         record.setWeightId(request.weightId());
         record.setAttendance(attendance);
@@ -183,8 +181,6 @@ public class WeighingService {
         record.setEntryType(request.entryType());
         record.setOriginalWeightKg(request.weightKg());
         record.setWeightKg(request.weightKg());
-        record.setVariancePercent(variance);
-        record.setWeightAfterVariance(WeightCalculator.afterVariance(request.weightKg(), variance));
         record.setEntrySequence(entrySequence);
         boolean byFace = request.identifiedBy() == IdentifiedBy.FACE;
         record.setIdentifiedBy(request.identifiedBy());
@@ -217,15 +213,6 @@ public class WeighingService {
             return null;
         }
         return value.setScale(3, java.math.RoundingMode.HALF_UP);
-    }
-
-    /**
-     * TODO(decision CL-02): for a weighing sent later, use the variance the phone applied
-     *  (request.variancePercent()) or the site's value when it arrives? Server value for now,
-     *  so a phone can't send its own variance.
-     */
-    private BigDecimal varianceFor(RecordWeightRequest request, Estate estate) {
-        return WeightCalculator.variance(estate.getVariancePercent());
     }
 
     // D-10: phone records are accepted later, but only for the day of their attendance

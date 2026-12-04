@@ -30,7 +30,7 @@ public class DashboardService {
     public DashboardDto getDashboard() {
         LocalDate today = LocalDate.now(clock);
         WeightRecordRepository.DayTotals totals = weightRecordRepository.totalsOn(today, "");
-        return new DashboardDto(today, clock.instant(), attendanceRepository.countByAttendanceDate(today),
+        return new DashboardDto(today, clock.instant(), attendanceRepository.countWorkersOn(today),
                 totals.getWeighings(), totals.getTotalKg().setScale(2, RoundingMode.HALF_UP));
     }
 

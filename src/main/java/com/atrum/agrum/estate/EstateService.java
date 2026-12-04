@@ -117,8 +117,8 @@ public class EstateService {
 
         Estate estate = new Estate();
         estate.setId(estateId);
-        applyFields(estate, request.name(), request.address(), request.active(), request.fullDayQtyKg(),
-                request.halfDayQtyKg(), request.maxDailyTransactions(), request.variancePercent());
+        applyFields(estate, request.name(), request.address(), request.active(), request.dayFullNormKg(),
+                request.owFullNormKg(), request.owHalfNormKg(), request.maxDailyTransactions());
         return estateRepository.save(estate);
     }
 
@@ -126,14 +126,14 @@ public class EstateService {
     public Estate updateEstate(String estateId, UpdateEstateRequest request) {
         Estate estate = estateRepository.findById(estateId)
                 .orElseThrow(() -> new ResourceNotFoundException("Estate not found: " + estateId));
-        applyFields(estate, request.name(), request.address(), request.active(), request.fullDayQtyKg(),
-                request.halfDayQtyKg(), request.maxDailyTransactions(), request.variancePercent());
+        applyFields(estate, request.name(), request.address(), request.active(), request.dayFullNormKg(),
+                request.owFullNormKg(), request.owHalfNormKg(), request.maxDailyTransactions());
         return estateRepository.save(estate);
     }
 
     // These columns are NOT NULL, so reject missing values with a 400 instead of a DB error
-    private void applyFields(Estate estate, String name, String address, Boolean active, BigDecimal fullDayQtyKg,
-                             BigDecimal halfDayQtyKg, Integer maxDailyTransactions, BigDecimal variancePercent) {
+    private void applyFields(Estate estate, String name, String address, Boolean active, BigDecimal dayFullNormKg,
+                             BigDecimal owFullNormKg, BigDecimal owHalfNormKg, Integer maxDailyTransactions) {
         // SB-03
         if (!StringUtils.hasText(name)) {
             throw new IllegalArgumentException(SiteMessages.SB_03_SITE_NAME);
@@ -144,34 +144,30 @@ public class EstateService {
         if (StringUtils.hasText(address) && address.trim().length() > MAX_ADDRESS_LENGTH) {
             throw new IllegalArgumentException("Address must be at most " + MAX_ADDRESS_LENGTH + " characters.");
         }
-        // SB-04
-        if (!isPositiveWithTwoDecimals(fullDayQtyKg)) {
-            throw new IllegalArgumentException(SiteMessages.SB_04_FULL_DAY);
+        // SB-20
+        if (!isPositiveWithTwoDecimals(dayFullNormKg)) {
+            throw new IllegalArgumentException(SiteMessages.SB_20_DAY_FULL_NORM);
         }
-        // SB-05
-        if (!isPositiveWithTwoDecimals(halfDayQtyKg)) {
-            throw new IllegalArgumentException(SiteMessages.SB_05_HALF_DAY);
+        // SB-21
+        if (!isPositiveWithTwoDecimals(owFullNormKg)) {
+            throw new IllegalArgumentException(SiteMessages.SB_21_OW_FULL_NORM);
         }
-        // SB-06
-        if (halfDayQtyKg.compareTo(fullDayQtyKg) > 0) {
-            throw new IllegalArgumentException(SiteMessages.SB_06_HALF_OVER_FULL);
+        // SB-22: > 0 and not more than the overweight full-day norm
+        if (!isPositiveWithTwoDecimals(owHalfNormKg) || owHalfNormKg.compareTo(owFullNormKg) > 0) {
+            throw new IllegalArgumentException(SiteMessages.SB_22_OW_HALF_NORM);
         }
         // SB-07
         if (maxDailyTransactions == null || maxDailyTransactions < 1) {
             throw new IllegalArgumentException(SiteMessages.SB_07_MAX_TRANSACTIONS);
         }
-        // SB-08: plus or minus, up to 2 decimals, no range limit
-        if (variancePercent == null || variancePercent.stripTrailingZeros().scale() > 2) {
-            throw new IllegalArgumentException(SiteMessages.SB_08_VARIANCE);
-        }
         estate.setName(name.trim());
         estate.setAddress(StringUtils.hasText(address) ? address.trim() : null);
         estate.setActive(active == null || active);
         // kg and % are kept to 2 decimals (FSD 1.9)
-        estate.setFullDayQtyKg(fullDayQtyKg.setScale(2, RoundingMode.HALF_UP));
-        estate.setHalfDayQtyKg(halfDayQtyKg.setScale(2, RoundingMode.HALF_UP));
+        estate.setDayFullNormKg(dayFullNormKg.setScale(2, RoundingMode.HALF_UP));
+        estate.setOwFullNormKg(owFullNormKg.setScale(2, RoundingMode.HALF_UP));
+        estate.setOwHalfNormKg(owHalfNormKg.setScale(2, RoundingMode.HALF_UP));
         estate.setMaxDailyTransactions(maxDailyTransactions);
-        estate.setVariancePercent(variancePercent.setScale(2, RoundingMode.HALF_UP));
     }
 
     private static boolean isPositiveWithTwoDecimals(BigDecimal value) {

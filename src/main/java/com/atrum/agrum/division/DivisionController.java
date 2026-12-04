@@ -35,7 +35,7 @@ public class DivisionController {
         return ResponseEntity.ok(divisionService.createDivision(estateId, request));
     }
 
-    @Operation(summary = "Change a division")
+    @Operation(summary = "Change a division, including its variance %")
     @PutMapping("/{divisionCode}")
     public ResponseEntity<DivisionDto> updateDivision(
             @PathVariable String estateId,

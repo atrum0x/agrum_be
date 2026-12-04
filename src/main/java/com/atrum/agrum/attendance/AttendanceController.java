@@ -44,8 +44,10 @@ public class AttendanceController {
     @Operation(summary = "List workers who can be marked present today. Needed to record attendance")
     @GetMapping("/workers")
     public ResponseEntity<List<AttendanceWorkerDto>> getAvailableWorkers(
-            @RequestParam(required = false) String search) {
-        return ResponseEntity.ok(attendanceService.getAvailableWorkers(search));
+            @RequestParam(required = false) String search,
+            // Today when blank; the previous day for a Backdate Attendance work type (CR-07)
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return ResponseEntity.ok(attendanceService.getAvailableWorkers(search, date));
     }
 
     @Operation(summary = "Search attendance records (web list). Needed to open Attendance Management")

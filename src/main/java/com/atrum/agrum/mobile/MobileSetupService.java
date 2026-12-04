@@ -1,6 +1,7 @@
 package com.atrum.agrum.mobile;
 
 import com.atrum.agrum.attendance.AttendanceRepository;
+import com.atrum.agrum.attendance.AttendanceService;
 import com.atrum.agrum.attendance.dto.AttendanceWorkerDto;
 import com.atrum.agrum.division.DivisionRepository;
 import com.atrum.agrum.employee.Employee;
@@ -61,7 +62,8 @@ public class MobileSetupService {
         List<MobileWorkTypeDto> workTypes = estates.stream()
                 .flatMap(estate -> workTypeRepository.findAllByEstate(estate.getId()).stream())
                 .map(wt -> new MobileWorkTypeDto(
-                        wt.getEstateId(), wt.getWorkTypeCode(), wt.getName(), wt.isWeighingRequired()))
+                        wt.getEstateId(), wt.getWorkTypeCode(), wt.getName(), wt.isWeighingRequired(),
+                        wt.isBackdateAttendance()))
                 .toList();
         List<MobileDivisionDto> divisions = estates.stream()
                 .flatMap(estate -> divisionRepository.findAllByEstate(estate.getId()).stream())
@@ -88,7 +90,10 @@ public class MobileSetupService {
                 divisions,
                 fields,
                 workers,
-                attendanceRepository.findAllEmployeeCodesRecordedOn(today).stream().distinct().sorted().toList(),
+                // Yesterday too, for Backdate Attendance work types (CR-07)
+                attendanceRepository.findAllMarkedOn(List.of(today.minusDays(1), today)).stream()
+                        .map(AttendanceService::toMarked)
+                        .toList(),
                 weighingService.getWeighableWorkers(""));
     }
 
@@ -96,10 +101,10 @@ public class MobileSetupService {
         return new MobileEstateDto(
                 estate.getId(),
                 estate.getName(),
-                estate.getVariancePercent(),
                 estate.getMaxDailyTransactions(),
-                estate.getFullDayQtyKg(),
-                estate.getHalfDayQtyKg());
+                estate.getDayFullNormKg(),
+                estate.getOwFullNormKg(),
+                estate.getOwHalfNormKg());
     }
 
     private static AttendanceWorkerDto toWorker(Employee employee) {
@@ -110,7 +115,8 @@ public class MobileSetupService {
                 idOf(employee.getHomeEstate()),
                 employee.getDefaultDivisionCode(),
                 employee.getDefaultFieldCode(),
-                employee.getEmployeeCategory());
+                employee.getEmployeeCategory(),
+                List.of());
     }
 
     private static String idOf(Estate estate) {

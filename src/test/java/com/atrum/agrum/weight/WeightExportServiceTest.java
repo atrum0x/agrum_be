@@ -43,11 +43,14 @@ class WeightExportServiceTest {
         try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(file.content()))) {
             XSSFSheet sheet = workbook.getSheet("Weight History");
             Row header = sheet.getRow(0);
-            assertThat(header.getLastCellNum()).isEqualTo((short) 21);
+            // FSD v2.8 CR-02: Variance (%) and Weight After Variance are gone
+            assertThat(header.getLastCellNum()).isEqualTo((short) 19);
             assertThat(header.getCell(0).getStringCellValue()).isEqualTo("Date");
             assertThat(header.getCell(8).getStringCellValue()).isEqualTo("Division");
             assertThat(header.getCell(9).getStringCellValue()).isEqualTo("Field");
-            assertThat(header.getCell(20).getStringCellValue()).isEqualTo("Weight Record ID");
+            assertThat(header.getCell(12).getStringCellValue()).isEqualTo("Weight Picked (kg)");
+            assertThat(header.getCell(13).getStringCellValue()).isEqualTo("Line State");
+            assertThat(header.getCell(18).getStringCellValue()).isEqualTo("Weight Record ID");
             assertThat(workbook.getFontAt(header.getCell(0).getCellStyle().getFontIndex()).getBold()).isTrue();
             assertThat(sheet.getPaneInformation().isFreezePane()).isTrue();
             assertThat(sheet.getCTWorksheet().isSetAutoFilter()).isTrue();
@@ -67,21 +70,19 @@ class WeightExportServiceTest {
             assertThat(row.getCell(12).getCellType()).isEqualTo(CellType.NUMERIC);
             assertThat(row.getCell(12).getNumericCellValue()).isEqualTo(14.00);
             assertThat(row.getCell(12).getCellStyle().getDataFormatString()).isEqualTo("0.00");
-            assertThat(row.getCell(13).getCellStyle().getDataFormatString()).isEqualTo("+0.00;-0.00;0.00");
-            assertThat(row.getCell(14).getNumericCellValue()).isEqualTo(14.28);
-            assertThat(row.getCell(15).getStringCellValue()).isEqualTo("Recorded");
-            assertThat(row.getCell(16).getStringCellValue()).isEqualTo("Approved");
-            assertThat(row.getCell(17).getStringCellValue()).isEqualTo("sup1 24/10/2026 12:00");
-            assertThat(row.getCell(19).getStringCellValue()).isEqualTo("approver1 24/10/2026 14:00");
+            assertThat(row.getCell(13).getStringCellValue()).isEqualTo("Recorded");
+            assertThat(row.getCell(14).getStringCellValue()).isEqualTo("Approved");
+            assertThat(row.getCell(15).getStringCellValue()).isEqualTo("sup1 24/10/2026 12:00");
+            assertThat(row.getCell(17).getStringCellValue()).isEqualTo("approver1 24/10/2026 14:00");
             assertThat(row.getCell(0).getCellStyle().getFillPattern()).isEqualTo(FillPatternType.NO_FILL);
 
             // TC-70 / TC-71: cancelled rows are included and greyed; empty change cells show "—"
             Row cancelledRow = sheet.getRow(2);
-            assertThat(cancelledRow.getCell(15).getStringCellValue()).isEqualTo("Cancelled");
+            assertThat(cancelledRow.getCell(13).getStringCellValue()).isEqualTo("Cancelled");
             assertThat(cancelledRow.getCell(0).getCellStyle().getFillPattern()).isEqualTo(FillPatternType.SOLID_FOREGROUND);
+            assertThat(cancelledRow.getCell(15).getStringCellValue()).isEqualTo("—");
+            assertThat(cancelledRow.getCell(16).getStringCellValue()).isEqualTo("—");
             assertThat(cancelledRow.getCell(17).getStringCellValue()).isEqualTo("—");
-            assertThat(cancelledRow.getCell(18).getStringCellValue()).isEqualTo("—");
-            assertThat(cancelledRow.getCell(19).getStringCellValue()).isEqualTo("—");
         }
     }
 
@@ -100,6 +101,7 @@ class WeightExportServiceTest {
             Sheet sheet = workbook.getSheet("Daily Summary");
             assertThat(sheet.getRow(0).getLastCellNum()).isEqualTo((short) 13);
             assertThat(sheet.getRow(0).getCell(5).getStringCellValue()).isEqualTo("Division");
+            assertThat(sheet.getRow(0).getCell(9).getStringCellValue()).isEqualTo("Daily Total (kg)");
             assertThat(sheet.getLastRowNum()).isEqualTo(1);
             Row data = sheet.getRow(1);
             assertThat(data.getCell(0).getLocalDateTimeCellValue()).isEqualTo(LocalDateTime.of(2026, 10, 23, 0, 0));
@@ -127,7 +129,7 @@ class WeightExportServiceTest {
                 Instant.parse("2026-10-24T04:45:00Z"), 2, "E001", "Kamala Perera", AttendanceCategory.REGULAR,
                 "sup1", "Sunil Silva", "S01", "Estate One", "D1", "North", "CP1", "Main CP", "PLUCKING", "Plucking",
                 EntryType.AUTOMATIC, null, null,
-                new BigDecimal("13.00"), new BigDecimal("14.00"), new BigDecimal("2.00"), new BigDecimal("14.28"),
+                new BigDecimal("13.00"), new BigDecimal("14.00"),
                 lineState, status,
                 withChange ? 7L : null,
                 withChange ? ChangeType.CORRECTION : null,

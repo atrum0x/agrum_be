@@ -24,17 +24,20 @@ public class Estate {
     @Column(name = "active", nullable = false)
     private Boolean active = true;
 
-    @Column(name = "full_day_qty_kg", nullable = false, precision = 10, scale = 2)
-    private BigDecimal fullDayQtyKg;
+    // FSD v2.8 CR-06: a daily total at or above this is Full Day, below it Half Day (3.3)
+    @Column(name = "day_full_norm_kg", nullable = false, precision = 10, scale = 2)
+    private BigDecimal dayFullNormKg;
 
-    @Column(name = "half_day_qty_kg", nullable = false, precision = 10, scale = 2)
-    private BigDecimal halfDayQtyKg;
+    // Overweight for a Full Day = daily total - this
+    @Column(name = "ow_full_norm_kg", nullable = false, precision = 10, scale = 2)
+    private BigDecimal owFullNormKg;
+
+    // Overweight for a Half Day = daily total - this, not less than 0
+    @Column(name = "ow_half_norm_kg", nullable = false, precision = 10, scale = 2)
+    private BigDecimal owHalfNormKg;
 
     @Column(name = "max_daily_transactions", nullable = false)
     private Integer maxDailyTransactions;
-
-    @Column(name = "variance_percent", nullable = false, precision = 6, scale = 2)
-    private BigDecimal variancePercent;
 
     public Estate() {}
 

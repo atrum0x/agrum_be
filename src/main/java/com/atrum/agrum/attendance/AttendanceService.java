@@ -9,6 +9,7 @@ import com.atrum.agrum.attendance.dto.AttendanceDto;
 import com.atrum.agrum.attendance.dto.AttendanceSearchRequest;
 import com.atrum.agrum.attendance.dto.AttendanceWorkerDto;
 import com.atrum.agrum.attendance.dto.AttendanceWorkerRequest;
+import com.atrum.agrum.attendance.dto.MarkedAttendanceDto;
 import com.atrum.agrum.attendance.dto.RecordAttendanceRequest;
 import com.atrum.agrum.attendance.dto.SyncAttendanceRecord;
 import com.atrum.agrum.attendance.dto.SyncAttendanceResult;
@@ -16,6 +17,8 @@ import com.atrum.agrum.employee.Employee;
 import com.atrum.agrum.employee.EmployeeRepository;
 import com.atrum.agrum.employee.EmploymentStatus;
 import com.atrum.agrum.estate.Estate;
+import com.atrum.agrum.sundry.SundryRecordService;
+import com.atrum.agrum.workType.WorkType;
 import com.atrum.agrum.user.AppUser;
 import com.atrum.agrum.user.UserService;
 import lombok.RequiredArgsConstructor;
@@ -55,6 +58,7 @@ public class AttendanceService {
     private final AttendanceSiteValidator siteValidator;
     private final UserService userService;
     private final PermissionChecker permissionChecker;
+    private final SundryRecordService sundryRecordService;
     private final Clock clock;
 
     @Transactional(readOnly = true)
@@ -67,15 +71,24 @@ public class AttendanceService {
                 employee == null ? null : idOf(employee.getDefaultEstate()));
     }
 
-    /** Workers for the picker: Active, employed today, from all sites, not yet marked today. */
+    /**
+     * Workers for the picker: Active, employed on the date, from all sites. Workers already marked that day
+     * are listed too, with the work types they have (CR-05), so the screen can show "Already marked: Plucking".
+     */
     @Transactional(readOnly = true)
-    public List<AttendanceWorkerDto> getAvailableWorkers(String search) {
+    public List<AttendanceWorkerDto> getAvailableWorkers(String search, LocalDate date) {
         LocalDate today = LocalDate.now(clock);
+        LocalDate day = date == null ? today : date;
+        // AT-11 / AT-21: only today or the previous day can be recorded
+        if (day.isAfter(today) || day.isBefore(today.minusDays(1))) {
+            throw new IllegalArgumentException(AttendanceMessages.AT_21_BACKDATE);
+        }
         // Postgres cannot type a null parameter in ":search IS NULL", so pass "" for no search
         String term = StringUtils.hasText(search) ? search.trim() : "";
-        Set<String> recorded = new HashSet<>(attendanceRepository.findAllEmployeeCodesRecordedOn(today));
-        return employeeRepository.findEmployedOn(EmploymentStatus.ACTIVE, today, term).stream()
-                .filter(employee -> !recorded.contains(employee.getEmployeeCode()))
+        Map<String, List<MarkedAttendanceDto>> marked = attendanceRepository.findAllMarkedOn(List.of(day)).stream()
+                .map(AttendanceService::toMarked)
+                .collect(Collectors.groupingBy(MarkedAttendanceDto::employeeCode));
+        return employeeRepository.findEmployedOn(EmploymentStatus.ACTIVE, day, term).stream()
                 .map(employee -> new AttendanceWorkerDto(
                         employee.getEmployeeCode(),
                         employee.getFullName(),
@@ -83,8 +96,14 @@ public class AttendanceService {
                         idOf(employee.getHomeEstate()),
                         employee.getDefaultDivisionCode(),
                         employee.getDefaultFieldCode(),
-                        employee.getEmployeeCategory()))
+                        employee.getEmployeeCategory(),
+                        marked.getOrDefault(employee.getEmployeeCode(), List.of())))
                 .toList();
+    }
+
+    public static MarkedAttendanceDto toMarked(AttendanceRepository.Marked marked) {
+        return new MarkedAttendanceDto(marked.getEmployeeCode(), marked.getAttendanceDate(), marked.getEstateId(),
+                marked.getWorkTypeCode(), marked.getWorkTypeName(), Boolean.TRUE.equals(marked.getWeighingRequired()));
     }
 
     /** Web batch: all workers are saved, or none. */
@@ -95,18 +114,18 @@ public class AttendanceService {
         if (request.workers() == null || request.workers().isEmpty()) {
             throw new IllegalArgumentException(AttendanceMessages.AT_01_NO_WORKERS);
         }
-        // AT-11: the server date on web
-        LocalDate today = LocalDate.now(clock);
         Instant now = clock.instant();
         AttendanceSite site = siteValidator.resolve(request.estateId(), request.workType(), request.divisionCode(),
                 request.fieldCode());
+        // AT-11 / AT-21: the server date on web, or the previous day for a backdate work type (CR-07)
+        LocalDate date = webDate(request.attendanceDate(), site.workType());
 
         List<String> employeeCodes = request.workers().stream()
                 .map(worker -> worker.employeeCode() == null ? "" : worker.employeeCode().trim())
                 .toList();
         Map<String, Employee> employees = employeeRepository.findAllById(employeeCodes).stream()
                 .collect(Collectors.toMap(Employee::getEmployeeCode, Function.identity()));
-        checkNotRecorded(today, employeeCodes, employees);
+        checkNotRecorded(date, employeeCodes, employees, site.workType());
 
         List<Attendance> rows = new ArrayList<>();
         for (int i = 0; i < request.workers().size(); i++) {
@@ -116,9 +135,12 @@ public class AttendanceService {
                 throw new IllegalArgumentException("Worker not found: " + employeeCodes.get(i));
             }
             rows.add(newAttendance(user, site, employee, worker.attendanceCategory(),
-                    UUID.randomUUID(), today, now));
+                    UUID.randomUUID(), date, now));
         }
-        return save(rows).stream()
+        List<Attendance> saved = save(rows);
+        // CR-04: work that is not weighed gets a Sundry Record, Full Day
+        sundryRecordService.createFor(saved);
+        return saved.stream()
                 .map(attendance -> AttendanceDto.from(attendance, null))
                 .toList();
     }
@@ -137,17 +159,19 @@ public class AttendanceService {
             return SyncAttendanceResult.sent(record.attendanceId());
         }
         AppUser user = userService.getCurrentUser();
-        checkRecordedOnItsDate(record);
         AttendanceSite site = siteValidator.resolve(record.estateId(), record.workType(), record.divisionCode(),
                 record.fieldCode());
+        checkRecordedOnItsDate(record, site.workType());
 
         String employeeCode = record.employeeCode() == null ? "" : record.employeeCode().trim();
         Employee employee = employeeRepository.findById(employeeCode)
                 .orElseThrow(() -> new IllegalArgumentException("Worker not found: " + employeeCode));
-        checkNotRecorded(record.attendanceDate(), List.of(employeeCode), Map.of(employeeCode, employee));
+        checkNotRecorded(record.attendanceDate(), List.of(employeeCode), Map.of(employeeCode, employee),
+                site.workType());
 
-        save(List.of(newAttendance(user, site, employee, record.attendanceCategory(),
+        List<Attendance> saved = save(List.of(newAttendance(user, site, employee, record.attendanceCategory(),
                 record.attendanceId(), record.attendanceDate(), record.recordedAt())));
+        sundryRecordService.createFor(saved);
         return SyncAttendanceResult.sent(record.attendanceId());
     }
 
@@ -172,32 +196,66 @@ public class AttendanceService {
                 .toList();
     }
 
-    // AT-11: phone records are accepted later, but only for the date they were recorded on
-    private void checkRecordedOnItsDate(SyncAttendanceRecord record) {
+    // AT-11 / AT-21 on the web: today, or the previous day for a Backdate Attendance work type (CR-07)
+    private LocalDate webDate(LocalDate requested, WorkType workType) {
+        LocalDate today = LocalDate.now(clock);
+        if (requested == null || requested.equals(today)) {
+            return today;
+        }
+        if (requested.isAfter(today)) {
+            throw new IllegalArgumentException(AttendanceMessages.AT_11_TODAY_ONLY);
+        }
+        if (!workType.isBackdateAttendance() || !requested.equals(today.minusDays(1))) {
+            throw new IllegalArgumentException(AttendanceMessages.AT_21_BACKDATE);
+        }
+        return requested;
+    }
+
+    /**
+     * AT-11 / AT-21 on the phone: records are accepted later, but only for the date they were recorded on,
+     * or the day before that for a Backdate Attendance work type (CR-07). Never for a future date.
+     */
+    private void checkRecordedOnItsDate(SyncAttendanceRecord record, WorkType workType) {
         LocalDate today = LocalDate.now(clock);
         if (record.attendanceDate() == null
                 || record.recordedAt() == null
                 || record.attendanceDate().isAfter(today)
-                || record.recordedAt().isAfter(clock.instant().plus(MAX_CLOCK_SKEW))
-                || !LocalDate.ofInstant(record.recordedAt(), clock.getZone()).equals(record.attendanceDate())) {
+                || record.recordedAt().isAfter(clock.instant().plus(MAX_CLOCK_SKEW))) {
             throw new IllegalArgumentException(AttendanceMessages.AT_11_TODAY_ONLY);
+        }
+        LocalDate recordedOn = LocalDate.ofInstant(record.recordedAt(), clock.getZone());
+        if (record.attendanceDate().equals(recordedOn)) {
+            return;
+        }
+        if (record.attendanceDate().isAfter(recordedOn)) {
+            throw new IllegalArgumentException(AttendanceMessages.AT_11_TODAY_ONLY);
+        }
+        if (!workType.isBackdateAttendance() || !record.attendanceDate().equals(recordedOn.minusDays(1))) {
+            throw new IllegalArgumentException(AttendanceMessages.AT_21_BACKDATE);
         }
     }
 
-    // AT-02, including the same worker ticked twice in one batch
-    private void checkNotRecorded(LocalDate date, List<String> employeeCodes, Map<String, Employee> employees) {
+    /**
+     * AT-02: one attendance per worker per work type per day, including the same worker ticked twice in one
+     * batch. AT-20: at most one with a weighed work type (CR-05). Checked against every site.
+     */
+    private void checkNotRecorded(LocalDate date, List<String> employeeCodes, Map<String, Employee> employees,
+                                  WorkType workType) {
         Set<String> seen = new HashSet<>();
         for (String employeeCode : employeeCodes) {
             if (!seen.add(employeeCode)) {
                 throw new IllegalArgumentException(AttendanceMessages.alreadyRecorded(
-                        workerLabel(employeeCode, employees.get(employeeCode))));
+                        workerLabel(employeeCode, employees.get(employeeCode)), workType.getName()));
             }
         }
-        List<String> recorded = attendanceRepository.findEmployeeCodesRecordedOn(date, employeeCodes);
-        if (!recorded.isEmpty()) {
-            String employeeCode = recorded.getFirst();
-            throw new IllegalArgumentException(AttendanceMessages.alreadyRecorded(
-                    workerLabel(employeeCode, employees.get(employeeCode))));
+        for (AttendanceRepository.Marked marked : attendanceRepository.findMarkedOn(date, employeeCodes)) {
+            String worker = workerLabel(marked.getEmployeeCode(), employees.get(marked.getEmployeeCode()));
+            if (marked.getWorkTypeCode().equals(workType.getWorkTypeCode())) {
+                throw new IllegalArgumentException(AttendanceMessages.alreadyRecorded(worker, marked.getWorkTypeName()));
+            }
+            if (workType.isWeighingRequired() && Boolean.TRUE.equals(marked.getWeighingRequired())) {
+                throw new IllegalArgumentException(AttendanceMessages.secondWeighed(worker));
+            }
         }
     }
 
@@ -249,11 +307,13 @@ public class AttendanceService {
             // The ids are assigned, but the null version makes save() insert rather than merge
             return attendanceRepository.saveAllAndFlush(rows);
         } catch (DataIntegrityViolationException e) {
-            // Another phone or user recorded one of these workers after the AT-02 check
+            // Another phone or user recorded one of these workers for this work type after the AT-02 check
+            Attendance first = rows.getFirst();
             String worker = rows.size() == 1
-                    ? workerLabel(rows.getFirst().getEmployee().getEmployeeCode(), rows.getFirst().getEmployee())
-                    : "one of the selected workers";
-            throw new IllegalArgumentException(AttendanceMessages.alreadyRecorded(worker), e);
+                    ? workerLabel(first.getEmployee().getEmployeeCode(), first.getEmployee())
+                    : "One of the selected workers";
+            throw new IllegalArgumentException(
+                    AttendanceMessages.alreadyRecorded(worker, first.getWorkType().getName()), e);
         }
     }
 

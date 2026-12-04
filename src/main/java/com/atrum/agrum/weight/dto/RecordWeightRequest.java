@@ -20,8 +20,6 @@ public record RecordWeightRequest(
         Instant weighedAt,
         BigDecimal weightKg,
         EntryType entryType,
-        // What the phone applied; informational until CL-02 is decided
-        BigDecimal variancePercent,
         // The phone's guess; the server assigns the final number (WE-10)
         Integer provisionalSequence,
         // How the worker was picked; null from phones older than face recognition
@@ -33,6 +31,6 @@ public record RecordWeightRequest(
 ) {
     public RecordWeightRequest asManual() {
         return new RecordWeightRequest(weightId, attendanceId, employeeCode, weighedAt, weightKg,
-                EntryType.MANUAL, variancePercent, provisionalSequence, identifiedBy, faceSimilarity, photo);
+                EntryType.MANUAL, provisionalSequence, identifiedBy, faceSimilarity, photo);
     }
 }

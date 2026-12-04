@@ -29,6 +29,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
@@ -50,6 +51,7 @@ public class EmployeeService {
     private final UserService userService;
     private final PermissionCacheEvictor permissionCacheEvictor;
     private final AuthService authService;
+    private final Clock clock;
 
     @Transactional
     public EmployeeDto create(CreateEmployeeRequest request) {
@@ -71,6 +73,8 @@ public class EmployeeService {
         Employee employee = employeeMapper.fromCreateRequest(request);
         employee.setEmployeeCode(employeeCode);
         employee.setNic(nic);
+        // CR-01 / PB-18: every new person starts Inactive and is made Active only with Activate
+        employee.setEmploymentStatus(EmploymentStatus.INACTIVE);
         applyEstates(employee, request.defaultEstateId(), request.defaultDivisionCode(), request.defaultFieldCode(),
                 request.homeEstateId());
         Employee savedEmployee = employeeRepository.save(employee);
@@ -118,7 +122,14 @@ public class EmployeeService {
             throw new IllegalArgumentException(PersonMessages.PB_10_DEFAULT_SITE);
         }
         boolean wasActive = employee.getEmploymentStatus() == EmploymentStatus.ACTIVE;
+        // PB-18: Edit can deactivate, but only Activate makes an Inactive person Active
+        if (!wasActive && request.employmentStatus() == EmploymentStatus.ACTIVE) {
+            throw new IllegalArgumentException(PersonMessages.PB_18_USE_ACTIVATE);
+        }
         employeeMapper.updateEmployee(request, employee);
+        if (request.employmentStatus() != null) {
+            employee.setEmploymentStatus(request.employmentStatus());
+        }
         employee.setNic(nic);
         applyEstates(employee, request.defaultEstateId(), request.defaultDivisionCode(), request.defaultFieldCode(),
                 request.homeEstateId());
@@ -128,6 +139,22 @@ public class EmployeeService {
             authService.revokeSessions(saved.getUserAccount().getUsername());
         }
         return employeeMapper.toDto(saved);
+    }
+
+    /**
+     * CR-01: makes an Inactive person Active and saves who did it and when. PB-17 (the "Activate a person"
+     * permission) is the grant on the endpoint; the person who created the record needs it too (TC-106).
+     */
+    @Transactional
+    public EmployeeDto activate(String employeeCode) {
+        Employee employee = getEmployee(employeeCode);
+        if (employee.getEmploymentStatus() == EmploymentStatus.ACTIVE) {
+            throw new IllegalArgumentException(PersonMessages.ALREADY_ACTIVE);
+        }
+        employee.setEmploymentStatus(EmploymentStatus.ACTIVE);
+        employee.setActivatedBy(userService.getCurrentUser());
+        employee.setActivatedAt(clock.instant());
+        return employeeMapper.toDto(employeeRepository.save(employee));
     }
 
     @Transactional

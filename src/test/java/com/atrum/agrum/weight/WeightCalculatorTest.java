@@ -8,45 +8,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class WeightCalculatorTest {
 
-    // Site S01 standards (FSD 11)
-    private static final BigDecimal FULL_DAY = new BigDecimal("23.00");
-    private static final BigDecimal HALF_DAY = new BigDecimal("12.00");
+    // Site S01 norms (FSD v2.8 section 11, CR-06)
+    private static final BigDecimal DAY_FULL = new BigDecimal("24.00");
+    private static final BigDecimal OW_FULL = new BigDecimal("17.00");
+    private static final BigDecimal OW_HALF = new BigDecimal("9.00");
 
-    private static final BigDecimal PLUS_2 = new BigDecimal("2.00");
-    private static final BigDecimal MINUS_2 = new BigDecimal("-2.00");
-
-    @Test
-    void TC59_25kgAtPlus2_is25_50() {
-        assertThat(WeightCalculator.afterVariance(new BigDecimal("25.00"), PLUS_2)).isEqualTo("25.50");
-    }
-
-    @Test
-    void TC60_25kgAtMinus2_is24_50() {
-        assertThat(WeightCalculator.afterVariance(new BigDecimal("25.00"), MINUS_2)).isEqualTo("24.50");
-    }
-
-    @Test
-    void afterVariance_examplesFromSection3_1() {
-        assertThat(WeightCalculator.afterVariance(new BigDecimal("12.00"), PLUS_2)).isEqualTo("12.24");
-        assertThat(WeightCalculator.afterVariance(new BigDecimal("13.00"), PLUS_2)).isEqualTo("13.26");
-        assertThat(WeightCalculator.afterVariance(new BigDecimal("8.00"), MINUS_2)).isEqualTo("7.84");
-        assertThat(WeightCalculator.afterVariance(new BigDecimal("9.00"), MINUS_2)).isEqualTo("8.82");
-        assertThat(WeightCalculator.afterVariance(new BigDecimal("14.00"), PLUS_2)).isEqualTo("14.28");
-        assertThat(WeightCalculator.afterVariance(new BigDecimal("18.00"), new BigDecimal("0.00"))).isEqualTo("18.00");
-    }
-
-    @Test
-    void afterVariance_roundsHalfUpPerRecord() {
-        // 12.25 x 1.02 = 12.495
-        assertThat(WeightCalculator.afterVariance(new BigDecimal("12.25"), PLUS_2)).isEqualTo("12.50");
-    }
-
-    @Test
-    void variance_isTheSiteValueTo2Decimals() {
-        assertThat(WeightCalculator.variance(new BigDecimal("2"))).isEqualTo("2.00");
-        assertThat(WeightCalculator.variance(new BigDecimal("-2.5"))).isEqualTo("-2.50");
-        assertThat(WeightCalculator.variance(new BigDecimal("1.10"))).isEqualTo("1.10");
-        assertThat(WeightCalculator.variance(null)).isEqualTo("0.00");
+    private static WeightCalculator.DayResult classify(String total) {
+        return WeightCalculator.classify(new BigDecimal(total), DAY_FULL, OW_FULL, OW_HALF);
     }
 
     @Test
@@ -60,40 +28,71 @@ class WeightCalculatorTest {
     }
 
     @Test
-    void TC62_total25_50_isFullDayWith2_50Overweight() {
-        WeightCalculator.DayResult result = WeightCalculator.classify(new BigDecimal("25.50"), FULL_DAY, HALF_DAY);
+    void TC71_total25_isFullDayWith8Overweight() {
+        WeightCalculator.DayResult result = classify("25.00");
         assertThat(result.classification()).isEqualTo(DayClassification.FULL_DAY);
-        assertThat(result.overweightKg()).isEqualTo("2.50");
+        assertThat(result.overweightKg()).isEqualTo("8.00");
     }
 
     @Test
-    void TC63_total16_66_isHalfDayWith4_66Overweight() {
-        WeightCalculator.DayResult result = WeightCalculator.classify(new BigDecimal("16.66"), FULL_DAY, HALF_DAY);
+    void TC72_total17_isHalfDayWith8Overweight() {
+        WeightCalculator.DayResult result = classify("17.00");
         assertThat(result.classification()).isEqualTo(DayClassification.HALF_DAY);
-        assertThat(result.overweightKg()).isEqualTo("4.66");
+        assertThat(result.overweightKg()).isEqualTo("8.00");
     }
 
     @Test
-    void TC64_total10_20_isHalfDayWithNoOverweight() {
-        WeightCalculator.DayResult result = WeightCalculator.classify(new BigDecimal("10.20"), FULL_DAY, HALF_DAY);
+    void TC73_total7_isHalfDayWithNoOverweight() {
+        WeightCalculator.DayResult result = classify("7.00");
         assertThat(result.classification()).isEqualTo(DayClassification.HALF_DAY);
         assertThat(result.overweightKg()).isEqualTo("0.00");
     }
 
     @Test
-    void classify_exactlyFullDay_isFullDayWithNoOverweight() {
-        WeightCalculator.DayResult result = WeightCalculator.classify(new BigDecimal("23.00"), FULL_DAY, HALF_DAY);
+    void TC112_exactlyTheDayNorm_isFullDayOverTheOverweightNorm() {
+        WeightCalculator.DayResult result = classify("24.00");
         assertThat(result.classification()).isEqualTo(DayClassification.FULL_DAY);
-        assertThat(result.overweightKg()).isEqualTo("0.00");
+        assertThat(result.overweightKg()).isEqualTo("7.00");
+    }
+
+    @Test
+    void TC113_justBelowTheDayNorm_isHalfDayOverTheHalfDayNorm() {
+        WeightCalculator.DayResult result = classify("23.99");
+        assertThat(result.classification()).isEqualTo(DayClassification.HALF_DAY);
+        assertThat(result.overweightKg()).isEqualTo("14.99");
     }
 
     @Test
     void classify_approvedCorrectionAndCancellationExamples() {
-        // E001 correction 13 -> 14 approved: 12.24 + 14.28
-        assertThat(WeightCalculator.classify(new BigDecimal("26.52"), FULL_DAY, HALF_DAY).overweightKg()).isEqualTo("3.52");
-        // E001 weighing 2 cancelled instead: 12.24 only
-        WeightCalculator.DayResult cancelled = WeightCalculator.classify(new BigDecimal("12.24"), FULL_DAY, HALF_DAY);
+        // E001 correction 13 -> 14 approved: 12 + 14 (section 3.3)
+        WeightCalculator.DayResult corrected = classify("26.00");
+        assertThat(corrected.classification()).isEqualTo(DayClassification.FULL_DAY);
+        assertThat(corrected.overweightKg()).isEqualTo("9.00");
+        // E001 weighing 2 cancelled instead: 12 only
+        WeightCalculator.DayResult cancelled = classify("12.00");
         assertThat(cancelled.classification()).isEqualTo(DayClassification.HALF_DAY);
-        assertThat(cancelled.overweightKg()).isEqualTo("0.24");
+        assertThat(cancelled.overweightKg()).isEqualTo("3.00");
+    }
+
+    @Test
+    void classify_fullDayOverweightIsNeverBelowZero() {
+        // An overweight full-day norm above the day norm would make it negative
+        WeightCalculator.DayResult result = WeightCalculator.classify(new BigDecimal("24.00"), DAY_FULL,
+                new BigDecimal("30.00"), OW_HALF);
+        assertThat(result.classification()).isEqualTo(DayClassification.FULL_DAY);
+        assertThat(result.overweightKg()).isEqualTo("0.00");
+    }
+
+    @Test
+    void TC110_divisionVariance_examplesFromSection3_1() {
+        assertThat(WeightCalculator.varianceKg(new BigDecimal("250.00"), new BigDecimal("2.00"))).isEqualTo("5.00");
+        assertThat(WeightCalculator.varianceKg(new BigDecimal("250.00"), new BigDecimal("-2.00"))).isEqualTo("-5.00");
+        assertThat(WeightCalculator.varianceKg(new BigDecimal("180.40"), new BigDecimal("0.00"))).isEqualTo("0.00");
+    }
+
+    @Test
+    void divisionVariance_roundsHalfUp() {
+        // 12.25 x 2 / 100 = 0.245
+        assertThat(WeightCalculator.varianceKg(new BigDecimal("12.25"), new BigDecimal("2.00"))).isEqualTo("0.25");
     }
 }

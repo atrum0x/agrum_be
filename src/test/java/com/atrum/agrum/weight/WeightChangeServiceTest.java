@@ -57,12 +57,10 @@ class WeightChangeServiceTest {
         assertThat(change.changeType()).isEqualTo(ChangeType.CORRECTION);
         assertThat(change.previousWeightKg()).isEqualTo("13.00");
         assertThat(change.proposedWeightKg()).isEqualTo("14.00");
-        assertThat(change.proposedWeightAfterVariance()).isEqualTo("14.28");
         assertThat(change.comment()).isEqualTo("Scale misread");
         assertThat(change.requestedBy()).isEqualTo("sup1");
         assertThat(weight.getApprovalStatus()).isEqualTo(ApprovalStatus.PENDING_AUTHORIZATION);
         assertThat(weight.getWeightKg()).isEqualTo("13.00");
-        assertThat(weight.getWeightAfterVariance()).isEqualTo("13.26");
 
         ArgumentCaptor<WeightChangeRequest> saved = ArgumentCaptor.forClass(WeightChangeRequest.class);
         verify(weightChangeRequestRepository).saveAndFlush(saved.capture());

@@ -13,6 +13,7 @@ public record UpdateEmployeeRequest(
         String bankAccountNumber,
         String designation,
         AttendanceCategory employeeCategory,
+        // INACTIVE deactivates; INACTIVE to ACTIVE only through Activate (PB-18). Null keeps the status
         EmploymentStatus employmentStatus,
         LocalDate startDate,
         LocalDate endDate,

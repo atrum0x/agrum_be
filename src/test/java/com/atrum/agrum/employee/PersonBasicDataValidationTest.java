@@ -28,7 +28,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,6 +51,7 @@ import static org.mockito.Mockito.when;
 class PersonBasicDataValidationTest {
 
     private static final LocalDate START = LocalDate.of(2026, 1, 1);
+    private static final Instant NOW = Instant.parse("2026-12-04T03:30:00Z");
 
     @Mock
     private EmployeeRepository employeeRepository;
@@ -78,7 +82,7 @@ class PersonBasicDataValidationTest {
     void setUp() {
         service = new EmployeeService(employeeRepository, estateRepository, divisionRepository, fieldRepository,
                 permissionSetRepository, estateMapper, employeeMapper, permissionSetMapper, userService,
-                permissionCacheEvictor, authService);
+                permissionCacheEvictor, authService, Clock.fixed(NOW, ZoneId.of("Asia/Colombo")));
         Estate s01 = new Estate();
         s01.setId("S01");
         when(estateRepository.findById("S01")).thenReturn(Optional.of(s01));
@@ -97,6 +101,46 @@ class PersonBasicDataValidationTest {
         assertThat(saved.getValue().getEmployeeCode()).isEqualTo("E001");
         assertThat(saved.getValue().getNic()).isEqualTo("861234567V");
         assertThat(saved.getValue().getHomeEstate().getId()).isEqualTo("S01");
+        // TC-105 (CR-01): a new person is saved Inactive
+        assertThat(saved.getValue().getEmploymentStatus()).isEqualTo(EmploymentStatus.INACTIVE);
+    }
+
+    @Test
+    void TC106_activateMakesThePersonActiveAndSavesWhoAndWhen() {
+        Employee person = new Employee();
+        person.setEmployeeCode("E001");
+        person.setEmploymentStatus(EmploymentStatus.INACTIVE);
+        when(employeeRepository.findById("E001")).thenReturn(Optional.of(person));
+        AppUser admin = new AppUser();
+        admin.setUsername("admin");
+        when(userService.getCurrentUser()).thenReturn(admin);
+
+        service.activate("E001");
+
+        assertThat(person.getEmploymentStatus()).isEqualTo(EmploymentStatus.ACTIVE);
+        assertThat(person.getActivatedBy()).isSameAs(admin);
+        assertThat(person.getActivatedAt()).isEqualTo(NOW);
+        // Activating an active person again is refused
+        assertThatThrownBy(() -> service.activate("E001")).hasMessage(PersonMessages.ALREADY_ACTIVE);
+    }
+
+    @Test
+    void PB18_editCannotMakeAnInactivePersonActiveButCanDeactivate() {
+        Employee person = new Employee();
+        person.setEmployeeCode("E001");
+        person.setEmploymentStatus(EmploymentStatus.INACTIVE);
+        when(employeeRepository.findById("E001")).thenReturn(Optional.of(person));
+
+        assertThatThrownBy(() -> service.update("E001", new UpdateEmployeeRequest("Kamala", "Perera", "861234567V",
+                null, null, null, AttendanceCategory.REGULAR, EmploymentStatus.ACTIVE, START, null, "S01", null, null,
+                "S01")))
+                .hasMessage(PersonMessages.PB_18_USE_ACTIVATE);
+        assertThat(person.getEmploymentStatus()).isEqualTo(EmploymentStatus.INACTIVE);
+
+        person.setEmploymentStatus(EmploymentStatus.ACTIVE);
+        service.update("E001", new UpdateEmployeeRequest("Kamala", "Perera", "861234567V", null, null, null,
+                AttendanceCategory.REGULAR, EmploymentStatus.INACTIVE, START, null, "S01", null, null, "S01"));
+        assertThat(person.getEmploymentStatus()).isEqualTo(EmploymentStatus.INACTIVE);
     }
 
     @Test
@@ -171,7 +215,7 @@ class PersonBasicDataValidationTest {
     @Test
     void PB10_defaultSiteMandatory() {
         CreateEmployeeRequest noDefault = new CreateEmployeeRequest("E001", "Kamala", "Perera", "861234567V", null,
-                null, null, AttendanceCategory.REGULAR, EmploymentStatus.ACTIVE, START, null, " ", null, null, "S01", false, null);
+                null, null, AttendanceCategory.REGULAR, START, null, " ", null, null, "S01", false, null);
 
         assertThatThrownBy(() -> service.create(noDefault)).hasMessage(PersonMessages.PB_10_DEFAULT_SITE);
     }
@@ -187,7 +231,7 @@ class PersonBasicDataValidationTest {
             return null;
         });
         CreateEmployeeRequest withLogin = new CreateEmployeeRequest("E001", "Kamala", "Perera", "861234567V", null,
-                null, null, AttendanceCategory.REGULAR, EmploymentStatus.ACTIVE, START, null, "S01", null, null, "S01", true, "pw");
+                null, null, AttendanceCategory.REGULAR, START, null, "S01", null, null, "S01", true, "pw");
 
         service.create(withLogin);
 
@@ -260,12 +304,12 @@ class PersonBasicDataValidationTest {
                                                 AttendanceCategory category, LocalDate start, LocalDate end,
                                                 String homeEstateId) {
         return new CreateEmployeeRequest(code, firstName, lastName, nic, null, null, null, category,
-                EmploymentStatus.ACTIVE, start, end, "S01", null, null, homeEstateId, false, null);
+                start, end, "S01", null, null, homeEstateId, false, null);
     }
 
     private static CreateEmployeeRequest withDefaults(String divisionCode, String fieldCode) {
         return new CreateEmployeeRequest("E001", "Kamala", "Perera", "861234567V", null, null, null,
-                AttendanceCategory.REGULAR, EmploymentStatus.ACTIVE, START, null, "S01", divisionCode, fieldCode, "S01",
+                AttendanceCategory.REGULAR, START, null, "S01", divisionCode, fieldCode, "S01",
                 false, null);
     }
 

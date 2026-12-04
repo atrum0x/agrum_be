@@ -75,10 +75,10 @@ class WeighingServiceTest {
         site = new Estate();
         site.setId("S01");
         site.setActive(true);
-        site.setFullDayQtyKg(new BigDecimal("23.00"));
-        site.setHalfDayQtyKg(new BigDecimal("12.00"));
+        site.setDayFullNormKg(new BigDecimal("24.00"));
+        site.setOwFullNormKg(new BigDecimal("17.00"));
+        site.setOwHalfNormKg(new BigDecimal("9.00"));
         site.setMaxDailyTransactions(2);
-        site.setVariancePercent(new BigDecimal("2.00"));
 
         plucking = new WorkType();
         plucking.setWorkTypeCode("PLUCKING");
@@ -118,13 +118,12 @@ class WeighingServiceTest {
     }
 
     @Test
-    void TC51_capturedWeighing_isSavedWithSequence1AndVariance() {
+    void TC60_TC109_capturedWeighing_isSavedWithSequence1AndNoVariance() {
         WeightRecordDto saved = weighingService.recordWeight(request("12.00", EntryType.AUTOMATIC));
 
         assertThat(saved.entrySequence()).isEqualTo(1);
         assertThat(saved.entryType()).isEqualTo(EntryType.AUTOMATIC);
-        assertThat(saved.variancePercent()).isEqualTo("2.00");
-        assertThat(saved.weightAfterVariance()).isEqualTo("12.24");
+        assertThat(saved.weightKg()).isEqualTo("12.00");
         assertThat(saved.originalWeightKg()).isEqualTo("12.00");
         assertThat(saved.weighDate()).isEqualTo(TODAY);
         assertThat(saved.supervisor()).isEqualTo("sup1");
@@ -195,7 +194,7 @@ class WeighingServiceTest {
     @Test
     void WE01_noWorker_isRejected() {
         RecordWeightRequest request = new RecordWeightRequest(UUID.randomUUID(), attendance.getAttendanceId(),
-                " ", NOW, new BigDecimal("12.00"), EntryType.AUTOMATIC, null, null, null, null, null);
+                " ", NOW, new BigDecimal("12.00"), EntryType.AUTOMATIC, null, null, null, null);
 
         assertThatThrownBy(() -> weighingService.recordWeight(request)).hasMessage(WeightMessages.WE_01_SELECT_WORKER);
     }
@@ -203,9 +202,9 @@ class WeighingServiceTest {
     @Test
     void TC47_WE02_attendanceOfAnotherWorkerOrInvisible_isRejected() {
         RecordWeightRequest otherWorker = new RecordWeightRequest(UUID.randomUUID(), attendance.getAttendanceId(),
-                "E002", NOW, new BigDecimal("12.00"), EntryType.AUTOMATIC, null, null, null, null, null);
+                "E002", NOW, new BigDecimal("12.00"), EntryType.AUTOMATIC, null, null, null, null);
         RecordWeightRequest unknownAttendance = new RecordWeightRequest(UUID.randomUUID(), UUID.randomUUID(),
-                "E001", NOW, new BigDecimal("12.00"), EntryType.AUTOMATIC, null, null, null, null, null);
+                "E001", NOW, new BigDecimal("12.00"), EntryType.AUTOMATIC, null, null, null, null);
 
         assertThatThrownBy(() -> weighingService.recordWeight(otherWorker)).hasMessage(WeightMessages.WE_02_NO_ATTENDANCE);
         assertThatThrownBy(() -> weighingService.recordWeight(unknownAttendance)).hasMessage(WeightMessages.WE_02_NO_ATTENDANCE);
@@ -230,18 +229,9 @@ class WeighingServiceTest {
     @Test
     void D10_weighingTimedOnAnotherDay_isRejected() {
         RecordWeightRequest yesterday = new RecordWeightRequest(UUID.randomUUID(), attendance.getAttendanceId(),
-                "E001", NOW.minusSeconds(86_400), new BigDecimal("12.00"), EntryType.AUTOMATIC, null, null, null, null, null);
+                "E001", NOW.minusSeconds(86_400), new BigDecimal("12.00"), EntryType.AUTOMATIC, null, null, null, null);
 
         assertThatThrownBy(() -> weighingService.recordWeight(yesterday)).hasMessage(WeightMessages.TODAY_ONLY);
-    }
-
-    @Test
-    void TC61_varianceIsSavedFromTheSiteAtWeighingTime() {
-        WeightRecordDto saved = weighingService.recordWeight(request("25.00", EntryType.AUTOMATIC));
-        site.setVariancePercent(new BigDecimal("5.00"));
-
-        assertThat(saved.variancePercent()).isEqualTo("2.00");
-        assertThat(saved.weightAfterVariance()).isEqualTo("25.50");
     }
 
     private static final byte[] JPEG = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x00};
@@ -282,7 +272,7 @@ class WeighingServiceTest {
 
     private RecordWeightRequest picked(IdentifiedBy identifiedBy, BigDecimal similarity, byte[] photo) {
         return new RecordWeightRequest(UUID.randomUUID(), attendance.getAttendanceId(), "E001", NOW,
-                new BigDecimal("12.00"), EntryType.AUTOMATIC, null, null, identifiedBy, similarity, photo);
+                new BigDecimal("12.00"), EntryType.AUTOMATIC, null, identifiedBy, similarity, photo);
     }
 
     private void weighings(long active, int maxSequence) {
@@ -292,6 +282,6 @@ class WeighingServiceTest {
 
     private RecordWeightRequest request(String weightKg, EntryType entryType) {
         return new RecordWeightRequest(UUID.randomUUID(), attendance.getAttendanceId(), "E001", NOW,
-                new BigDecimal(weightKg), entryType, null, null, null, null, null);
+                new BigDecimal(weightKg), entryType, null, null, null, null);
     }
 }
