@@ -14,6 +14,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -30,14 +32,15 @@ public class DailyWeightSummaryService {
     static final String JOB_NAME = "daily-weight-summary";
 
     private final DailyWeightSummaryRepository dailyWeightSummaryRepository;
+    private final DivisionDailyTotalRepository divisionDailyTotalRepository;
     private final JobRunStateRepository jobRunStateRepository;
     private final UserService userService;
     private final Clock clock;
 
     /**
      * Replaces the date's rows: a worker whose only weighing was cancelled loses their row.
-     * Uses the sites' current Full / Half Day qty norms (D-05). Totals add the rounded
-     * weight-after-variance of each counted weighing (CL-01).
+     * Uses the sites' current day and overweight norms (D-05, CR-06). Totals add Weight Picked of
+     * each counted weighing; there is no variance on weighings (CR-02).
      */
     @Transactional
     public int rebuild(LocalDate date, Instant calculatedAt) {
@@ -46,7 +49,35 @@ public class DailyWeightSummaryService {
                 .map(total -> toSummary(date, total, calculatedAt))
                 .toList();
         dailyWeightSummaryRepository.saveAll(rows);
+        rebuildDivisionTotals(date, calculatedAt);
         return rows.size();
+    }
+
+    /**
+     * Division Daily Total (2.10, CR-02), in the same run and transaction: each division's total with its
+     * variance % at the time of the run (Proposed). Variance (kg) is rounded to 2 decimals half up.
+     */
+    private void rebuildDivisionTotals(LocalDate date, Instant calculatedAt) {
+        divisionDailyTotalRepository.deleteForDate(date);
+        List<DivisionDailyTotal> totals = divisionDailyTotalRepository.calculateTotals(date).stream()
+                .map(total -> {
+                    BigDecimal totalKg = total.getTotalWeightKg().setScale(2, RoundingMode.HALF_UP);
+                    BigDecimal varianceKg = WeightCalculator.varianceKg(totalKg, total.getVariancePercent());
+                    DivisionDailyTotal row = new DivisionDailyTotal();
+                    row.setSummaryDate(date);
+                    row.setEstateId(total.getEstateId());
+                    row.setDivisionCode(total.getDivisionCode());
+                    row.setWorkerCount(total.getWorkerCount().intValue());
+                    row.setTransactionCount(total.getTransactionCount().intValue());
+                    row.setTotalWeightKg(totalKg);
+                    row.setVariancePercent(total.getVariancePercent());
+                    row.setVarianceKg(varianceKg);
+                    row.setTotalAfterVarianceKg(totalKg.add(varianceKg));
+                    row.setCalculatedAt(calculatedAt);
+                    return row;
+                })
+                .toList();
+        divisionDailyTotalRepository.saveAll(totals);
     }
 
     @Transactional(readOnly = true)
@@ -84,7 +115,7 @@ public class DailyWeightSummaryService {
     private static DailyWeightSummary toSummary(LocalDate date, DailyWeightSummaryRepository.DailyTotal total,
                                                 Instant calculatedAt) {
         WeightCalculator.DayResult day = WeightCalculator.classify(
-                total.getDailyTotalKg(), total.getFullDayQtyKg(), total.getHalfDayQtyKg());
+                total.getDailyTotalKg(), total.getDayFullNormKg(), total.getOwFullNormKg(), total.getOwHalfNormKg());
         DailyWeightSummary summary = new DailyWeightSummary();
         summary.setSummaryDate(date);
         summary.setEmployeeCode(total.getEmployeeCode());

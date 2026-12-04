@@ -52,13 +52,12 @@ class WeightApprovalServiceTest {
     }
 
     @Test
-    void TC79_approveCorrection13to14_usesTheSavedVarianceAndKeepsTheOriginal() {
+    void TC88_approveCorrection13to14_keepsTheOriginal() {
         pending(ChangeType.CORRECTION, "14.00", WeightChangeTestData.user("sup1"));
 
         WeightChangeDto decided = weightApprovalService.approve(7L, new DecideWeightChangeRequest(0));
 
         assertThat(weight.getWeightKg()).isEqualTo("14.00");
-        assertThat(weight.getWeightAfterVariance()).isEqualTo("14.28");
         assertThat(weight.getOriginalWeightKg()).isEqualTo("13.00");
         assertThat(weight.getLineState()).isEqualTo(LineState.RECORDED);
         assertThat(weight.getApprovalStatus()).isEqualTo(ApprovalStatus.APPROVED);
@@ -74,7 +73,6 @@ class WeightApprovalServiceTest {
         WeightChangeDto decided = weightApprovalService.disapprove(7L, new DecideWeightChangeRequest(0));
 
         assertThat(weight.getWeightKg()).isEqualTo("13.00");
-        assertThat(weight.getWeightAfterVariance()).isEqualTo("13.26");
         assertThat(weight.getApprovalStatus()).isEqualTo(ApprovalStatus.DISAPPROVED);
         assertThat(decided.requestStatus()).isEqualTo(ApprovalStatus.DISAPPROVED);
     }

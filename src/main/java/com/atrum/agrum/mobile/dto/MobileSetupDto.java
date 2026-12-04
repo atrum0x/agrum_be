@@ -1,6 +1,7 @@
 package com.atrum.agrum.mobile.dto;
 
 import com.atrum.agrum.attendance.dto.AttendanceWorkerDto;
+import com.atrum.agrum.attendance.dto.MarkedAttendanceDto;
 import com.atrum.agrum.weight.dto.WeighableWorkerDto;
 
 import java.time.Instant;
@@ -25,8 +26,9 @@ public record MobileSetupDto(
         List<MobileFieldDto> fields,
         // Active workers employed today, from all sites (attendance can be for other-site workers)
         List<AttendanceWorkerDto> workers,
-        // Workers with attendance today on any site, so the phone can hide them (AT-02)
-        List<String> attendedToday,
+        // Attendance today and yesterday on any site, with the work type, so the phone can show
+        // "Already marked" and refuse the same work type (AT-02) or a second weighed one (AT-20) (CR-05)
+        List<MarkedAttendanceDto> markedAttendance,
         // Today's attendance at the user's sites with a weighing-required work type, with entries so
         // far and the last entry number, so the weighing screen works offline (FSD 2.7, 5.4)
         List<WeighableWorkerDto> weighableToday

@@ -5,8 +5,8 @@ import java.math.BigDecimal;
 public record MobileEstateDto(
         String id,
         String name,
-        BigDecimal variancePercent,
         Integer maxDailyTransactions,
-        BigDecimal fullDayQtyKg,
-        BigDecimal halfDayQtyKg
+        BigDecimal dayFullNormKg,
+        BigDecimal owFullNormKg,
+        BigDecimal owHalfNormKg
 ) {}

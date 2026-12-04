@@ -6,6 +6,7 @@ import com.atrum.agrum.attendance.dto.AttendanceDto;
 import com.atrum.agrum.attendance.dto.AttendanceSnapshot;
 import com.atrum.agrum.attendance.dto.CorrectAttendanceRequest;
 import com.atrum.agrum.attendance.dto.DeleteAttendanceRequest;
+import com.atrum.agrum.sundry.SundryRecordService;
 import com.atrum.agrum.user.AppUser;
 import com.atrum.agrum.user.UserService;
 import com.atrum.agrum.weight.WeightRecordRepository;
@@ -35,6 +36,7 @@ public class AttendanceCorrectionService {
     private final AttendanceSiteValidator siteValidator;
     private final WeightRecordRepository weightRecordRepository;
     private final UserService userService;
+    private final SundryRecordService sundryRecordService;
     private final ObjectMapper objectMapper;
 
     /** Worker and date are never corrected; delete and re-record today instead. */
@@ -55,6 +57,7 @@ public class AttendanceCorrectionService {
                 && weightRecordRepository.countActiveByAttendance(attendanceId) > 0) {
             throw new IllegalArgumentException(AttendanceMessages.AT_16_WEIGHINGS_EXIST);
         }
+        checkNoClash(attendance, site);
 
         AttendanceSnapshot oldValues = AttendanceSnapshot.of(attendance);
         attendance.setEstateId(site.estate().getId());
@@ -71,11 +74,13 @@ public class AttendanceCorrectionService {
 
         attendanceRepository.saveAndFlush(attendance);
         // (Proposed) The weighings follow the corrected site, division, field and work type; weights
-        // and their saved variance are unchanged. The 10 pm summary finds the changed date via corrected_at.
+        // are unchanged. The 10 pm summary finds the changed date via corrected_at.
         weightRecordRepository.copyFromAttendance(attendanceId, newValues.estateId(),
                 newValues.divisionCode(), newValues.fieldCode(), newValues.workType());
         AttendanceCorrection correction = saveCorrection(
                 attendanceId, CorrectionAction.CORRECT, oldValues, newValues, reason, user);
+        // CR-04: the Sundry Record follows the corrected attendance
+        sundryRecordService.afterCorrection(attendance, oldValues, newValues, reason, user);
         return AttendanceDto.from(attendance, correction);
     }
 
@@ -93,6 +98,8 @@ public class AttendanceCorrectionService {
         }
 
         AttendanceSnapshot oldValues = AttendanceSnapshot.of(attendance);
+        // CR-04: its Sundry Record goes too, with the removal kept in the history
+        sundryRecordService.beforeDelete(attendanceId, reason, user);
         attendanceRepository.delete(attendance);
         attendanceRepository.flush();
         saveCorrection(attendanceId, CorrectionAction.DELETE, oldValues, null, reason, user);
@@ -112,6 +119,24 @@ public class AttendanceCorrectionService {
                         correction.getCorrectedBy().getUsername(),
                         correction.getCorrectedAt()))
                 .toList();
+    }
+
+    /**
+     * AT-22 (CR-05): the corrected work type can't give the worker two attendances with the same work type
+     * on the same day, or two with weighed work types. Checked against every site.
+     */
+    private void checkNoClash(Attendance attendance, AttendanceSite site) {
+        String employeeCode = attendance.getEmployee().getEmployeeCode();
+        for (AttendanceRepository.Marked other
+                : attendanceRepository.findMarkedOn(attendance.getAttendanceDate(), List.of(employeeCode))) {
+            if (other.getAttendanceId().equals(attendance.getAttendanceId())) {
+                continue;
+            }
+            if (other.getWorkTypeCode().equals(site.workType().getWorkTypeCode())
+                    || site.workType().isWeighingRequired() && Boolean.TRUE.equals(other.getWeighingRequired())) {
+                throw new IllegalArgumentException(AttendanceMessages.AT_22_CORRECTION_CLASH);
+            }
+        }
     }
 
     private Attendance findVisible(UUID attendanceId) {

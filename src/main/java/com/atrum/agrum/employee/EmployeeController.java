@@ -23,7 +23,7 @@ public class EmployeeController {
 
     private final EmployeeService employeeService;
 
-    @Operation(summary = "Create an employee (and optionally their login)")
+    @Operation(summary = "Create an employee (and optionally their login). New people are saved Inactive")
     @PostMapping
     public ResponseEntity<EmployeeDto> create(@RequestBody CreateEmployeeRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(employeeService.create(request));
@@ -109,12 +109,18 @@ public class EmployeeController {
         return ResponseEntity.ok("Estates granted to Employee " + employeeCode);
     }
 
-    @Operation(summary = "Change an employee's details or status")
+    @Operation(summary = "Change an employee's details, or make them Inactive")
     @PutMapping("/{employeeCode}")
     public ResponseEntity<EmployeeDto> update(
             @PathVariable String employeeCode,
             @RequestBody UpdateEmployeeRequest request) {
         return ResponseEntity.ok(employeeService.update(employeeCode, request));
+    }
+
+    @Operation(summary = "Activate a person: a new person stays Inactive (no attendance, weighing or login) until activated")
+    @PostMapping("/{employeeCode}/activate")
+    public ResponseEntity<EmployeeDto> activateEmployee(@PathVariable String employeeCode) {
+        return ResponseEntity.ok(employeeService.activate(employeeCode));
     }
 
     @Operation(summary = "Set a new password for an employee's login (administrators)")

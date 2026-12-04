@@ -2,7 +2,6 @@ package com.atrum.agrum.weight.dto;
 
 import com.atrum.agrum.weight.ApprovalStatus;
 import com.atrum.agrum.weight.ChangeType;
-import com.atrum.agrum.weight.WeightCalculator;
 import com.atrum.agrum.weight.WeightChangeRequest;
 import com.atrum.agrum.weight.WeightRecord;
 
@@ -27,9 +26,6 @@ public record WeightChangeDto(
         BigDecimal previousWeightKg,
         // Null for a cancellation
         BigDecimal proposedWeightKg,
-        // Preview with the weighing's saved variance; null for a cancellation
-        BigDecimal proposedWeightAfterVariance,
-        BigDecimal variancePercent,
         String comment,
         ApprovalStatus requestStatus,
         String requestedBy,
@@ -52,9 +48,6 @@ public record WeightChangeDto(
                 request.getChangeType(),
                 request.getPreviousWeightKg(),
                 request.getProposedWeightKg(),
-                request.getProposedWeightKg() == null ? null
-                        : WeightCalculator.afterVariance(request.getProposedWeightKg(), weight.getVariancePercent()),
-                weight.getVariancePercent(),
                 request.getComment(),
                 request.getRequestStatus(),
                 request.getRequestedBy().getUsername(),

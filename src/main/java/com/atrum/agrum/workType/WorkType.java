@@ -40,4 +40,8 @@ public class WorkType {
 
     @Column(name = "weighing_required", nullable = false)
     private boolean weighingRequired;
+
+    // FSD v2.8 CR-07: attendance may also be recorded for the previous day. Only when not weighed (SB-19)
+    @Column(name = "backdate_attendance", nullable = false)
+    private boolean backdateAttendance;
 }

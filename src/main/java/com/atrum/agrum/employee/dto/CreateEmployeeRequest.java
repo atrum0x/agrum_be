@@ -1,7 +1,6 @@
 package com.atrum.agrum.employee.dto;
 
 import com.atrum.agrum.attendance.AttendanceCategory;
-import com.atrum.agrum.employee.EmploymentStatus;
 
 import java.time.LocalDate;
 
@@ -14,7 +13,6 @@ public record CreateEmployeeRequest(
         String bankAccountNumber,
         String designation,
         AttendanceCategory employeeCategory,
-        EmploymentStatus employmentStatus,
         LocalDate startDate,
         LocalDate endDate,
         String defaultEstateId,

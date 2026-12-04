@@ -62,6 +62,7 @@ public class WorkTypeService {
         workType.setEstateId(estateId);
         workType.setName(name);
         workType.setWeighingRequired(requireWeighingRequired(request.weighingRequired()));
+        workType.setBackdateAttendance(backdate(workType.isWeighingRequired(), request.backdateAttendance()));
         return WorkTypeDto.from(workTypeRepository.save(workType));
     }
 
@@ -80,8 +81,11 @@ public class WorkTypeService {
                 && workTypeRepository.isWeighedOn(estateId, code, LocalDate.now(clock))) {
             throw new IllegalArgumentException(SiteMessages.SB_13_WEIGHED_TODAY);
         }
+        // Checked before anything changes, so a refused update leaves the work type as it was
+        boolean backdateAttendance = backdate(weighingRequired, request.backdateAttendance());
         workType.setName(name);
         workType.setWeighingRequired(weighingRequired);
+        workType.setBackdateAttendance(backdateAttendance);
         return WorkTypeDto.from(workTypeRepository.save(workType));
     }
 
@@ -114,6 +118,15 @@ public class WorkTypeService {
             throw new IllegalArgumentException(SiteMessages.SB_11_WORK_TYPE_EXISTS);
         }
         return trimmed;
+    }
+
+    // SB-19: Backdate Attendance only for work types that are not weighed
+    private static boolean backdate(boolean weighingRequired, Boolean backdateAttendance) {
+        boolean backdate = Boolean.TRUE.equals(backdateAttendance);
+        if (backdate && weighingRequired) {
+            throw new IllegalArgumentException(SiteMessages.SB_19_BACKDATE_WEIGHED);
+        }
+        return backdate;
     }
 
     private boolean requireWeighingRequired(Boolean weighingRequired) {

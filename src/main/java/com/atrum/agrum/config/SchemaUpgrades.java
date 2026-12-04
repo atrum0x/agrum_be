@@ -43,6 +43,16 @@ class SchemaUpgrades {
             "PUT:" + SITE + "/fields/{fieldCode}", "PUT:" + SITE + "/divisions/{divisionCode}",
             "POST:" + SITE + "/fields/delete", "POST:" + SITE + "/divisions/delete");
 
+    /**
+     * FSD v2.8: new read-only windows, granted once to every set that can search the matching window,
+     * so nobody loses sight of figures they had. Change Day and Activate are special and not copied.
+     */
+    private static final Map<String, String> FSD_28_ENDPOINTS = Map.of(
+            "GET:/api/division-daily-totals", "GET:/api/daily-weight-summary",
+            "GET:/api/sundry-records", "GET:/api/attendance",
+            "GET:/api/sundry-records/filter-options/workers", "GET:/api/attendance",
+            "GET:/api/sundry-records/{sundryId}/history", "GET:/api/attendance");
+
     private final JdbcTemplate jdbcTemplate;
     private final PermissionCacheEvictor permissionCacheEvictor;
 
@@ -91,6 +101,7 @@ class SchemaUpgrades {
         }
 
         moveGrants();
+        addSundryRecords();
 
         // One refresh token per user, replaced by refresh_sessions (one per login). Users log in again once
         if (tableExists("refresh_tokens")) {
@@ -115,6 +126,12 @@ class SchemaUpgrades {
             }
         }
         int added = 0;
+        for (Map.Entry<String, String> endpoint : FSD_28_ENDPOINTS.entrySet()) {
+            // Only on the first start with these windows, so a later revoke stays revoked
+            if (!projectionExists(endpoint.getKey())) {
+                added += copyGrants(endpoint.getValue(), endpoint.getKey());
+            }
+        }
         for (Map.Entry<String, String> division : DIVISION_ENDPOINTS.entrySet()) {
             // Only on the first start with divisions, so a later revoke stays revoked
             if (!projectionExists(division.getValue())) {
@@ -124,6 +141,28 @@ class SchemaUpgrades {
         if (moved + added > 0) {
             permissionCacheEvictor.evictAll();
             log.info("Schema upgrade: moved {} grants to renamed endpoints and added {} division grants", moved, added);
+        }
+    }
+
+    /**
+     * CR-04: attendance recorded before v2.8 for work types that are not weighed gets its Sundry Record,
+     * Full Day. Runs while the table is empty, so on the first start with Sundry Records.
+     */
+    private void addSundryRecords() {
+        if (!tableExists("sundry_records") || !tableExists("attendance")
+                || Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                        "SELECT EXISTS (SELECT 1 FROM sundry_records)", Boolean.class))) {
+            return;
+        }
+        int created = jdbcTemplate.update("""
+                INSERT INTO sundry_records (attendance_id, estate_id, day_type, row_version)
+                SELECT a.attendance_id, a.estate_id, 'FULL_DAY', 0
+                FROM attendance a
+                JOIN work_types wt ON wt.estate_id = a.estate_id AND wt.work_type_code = a.work_type_code
+                WHERE wt.weighing_required = FALSE
+                """);
+        if (created > 0) {
+            log.info("Schema upgrade: created {} sundry records for existing attendance", created);
         }
     }
 

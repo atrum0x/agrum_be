@@ -3,6 +3,7 @@ package com.atrum.agrum.employee.dto;
 import com.atrum.agrum.attendance.AttendanceCategory;
 import com.atrum.agrum.employee.EmploymentStatus;
 
+import java.time.Instant;
 import java.time.LocalDate;
 
 public record EmployeeDto(
@@ -21,6 +22,9 @@ public record EmployeeDto(
         String defaultDivisionCode,
         String defaultFieldCode,
         String homeEstateId,
-        boolean hasUserAccount
+        boolean hasUserAccount,
+        // CR-01: who activated the person and when; null until activated
+        String activatedBy,
+        Instant activatedAt
 ) {
 }

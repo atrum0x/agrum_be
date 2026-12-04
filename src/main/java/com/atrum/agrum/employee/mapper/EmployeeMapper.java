@@ -14,6 +14,7 @@ public interface EmployeeMapper {
     @Mapping(target = "defaultEstateId", source = "defaultEstate.id")
     @Mapping(target = "homeEstateId", source = "homeEstate.id")
     @Mapping(target = "hasUserAccount", expression = "java(employee.getUserAccount() != null)")
+    @Mapping(target = "activatedBy", source = "activatedBy.username")
     EmployeeDto toDto(Employee employee);
 
     @Mapping(target = "defaultEstate", ignore = true)
@@ -25,6 +26,9 @@ public interface EmployeeMapper {
     @Mapping(target = "userAccount", ignore = true)
     @Mapping(target = "createdAt", ignore = true)
     @Mapping(target = "updatedAt", ignore = true)
+    @Mapping(target = "employmentStatus", ignore = true)
+    @Mapping(target = "activatedBy", ignore = true)
+    @Mapping(target = "activatedAt", ignore = true)
     Employee fromCreateRequest(CreateEmployeeRequest request);
 
     @Mapping(target = "defaultEstate", ignore = true)
@@ -37,5 +41,8 @@ public interface EmployeeMapper {
     @Mapping(target = "userAccount", ignore = true)
     @Mapping(target = "createdAt", ignore = true)
     @Mapping(target = "updatedAt", ignore = true)
+    @Mapping(target = "employmentStatus", ignore = true)
+    @Mapping(target = "activatedBy", ignore = true)
+    @Mapping(target = "activatedAt", ignore = true)
     void updateEmployee(UpdateEmployeeRequest request, @MappingTarget Employee employee);
 }

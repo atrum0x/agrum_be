@@ -18,17 +18,35 @@ import java.util.UUID;
 @Repository
 public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
 
-    // Native so the estate filter does not apply: AT-02 must see attendance recorded at every site
-    @Query(value = """
-            SELECT employee_code FROM attendance
-            WHERE attendance_date = :date AND employee_code IN (:employeeCodes)
-            """, nativeQuery = true)
-    List<String> findEmployeeCodesRecordedOn(@Param("date") LocalDate date,
-                                             @Param("employeeCodes") List<String> employeeCodes);
+    /** An attendance already on a date, with its work type (CR-05). */
+    interface Marked {
+        UUID getAttendanceId();
+        String getEmployeeCode();
+        LocalDate getAttendanceDate();
+        String getEstateId();
+        String getWorkTypeCode();
+        String getWorkTypeName();
+        Boolean getWeighingRequired();
+    }
 
-    // Native for the same reason: the worker picker hides workers marked at any site
-    @Query(value = "SELECT employee_code FROM attendance WHERE attendance_date = :date", nativeQuery = true)
-    List<String> findAllEmployeeCodesRecordedOn(@Param("date") LocalDate date);
+    String MARKED_SELECT = """
+            SELECT a.attendance_id AS "attendanceId", a.employee_code AS "employeeCode",
+                   a.attendance_date AS "attendanceDate", a.estate_id AS "estateId",
+                   a.work_type_code AS "workTypeCode", wt.name AS "workTypeName",
+                   wt.weighing_required AS "weighingRequired"
+            FROM attendance a
+            JOIN work_types wt ON wt.estate_id = a.estate_id AND wt.work_type_code = a.work_type_code
+            """;
+
+    // Native so the estate filter does not apply: AT-02 / AT-20 must see attendance recorded at every site
+    @Query(value = MARKED_SELECT + " WHERE a.attendance_date = :date AND a.employee_code IN (:employeeCodes)",
+            nativeQuery = true)
+    List<Marked> findMarkedOn(@Param("date") LocalDate date, @Param("employeeCodes") List<String> employeeCodes);
+
+    // Native for the same reason: the record screens show workers marked at any site
+    @Query(value = MARKED_SELECT + " WHERE a.attendance_date IN (:dates) ORDER BY a.employee_code, wt.name",
+            nativeQuery = true)
+    List<Marked> findAllMarkedOn(@Param("dates") List<LocalDate> dates);
 
     // JPQL, so the estate filter limits this to the user's visible sites
     @Query("SELECT a FROM Attendance a WHERE a.attendanceId = :attendanceId")
@@ -91,8 +109,10 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID> {
                             @Param("workType") String workType,
                             @Param("recordedBy") String recordedBy);
 
-    // JPQL, so the estate filter limits it to the user's sites (Dashboard, FSD 2.2)
-    long countByAttendanceDate(LocalDate attendanceDate);
+    // JPQL, so the estate filter limits it to the user's sites (Dashboard, FSD 2.2). A worker can have
+    // several attendances a day (CR-05) but is present once
+    @Query("SELECT COUNT(DISTINCT a.employee.employeeCode) FROM Attendance a WHERE a.attendanceDate = :date")
+    long countWorkersOn(@Param("date") LocalDate date);
 
     /** Filter suggestions: workers who appear in rows the user can see (JPQL, so the estate filter applies). */
     @Query("""

@@ -136,13 +136,8 @@ public class WeightRecord extends EstateSecuredEntity {
     @Column(name = "weight_kg", nullable = false, precision = 10, scale = 2)
     private BigDecimal weightKg;
 
-    // Snapshot of the site variance at weighing time; later site changes never recalculate
-    @Column(name = "variance_percent", nullable = false, precision = 6, scale = 2, updatable = false)
-    private BigDecimal variancePercent;
-
-    // weightKg x (1 + variancePercent / 100), 2 dp
-    @Column(name = "weight_after_variance", nullable = false, precision = 10, scale = 2)
-    private BigDecimal weightAfterVariance;
+    // No variance on single weighings (FSD v2.8 CR-02): the division variance is applied to the
+    // division's daily total instead (DivisionDailyTotal)
 
     // Assigned by the server: highest for the worker and day (incl. cancelled) + 1
     @Column(name = "entry_sequence", nullable = false, updatable = false)

@@ -13,41 +13,29 @@ public final class WeightCalculator {
 
     private WeightCalculator() {}
 
-    public static BigDecimal variance(BigDecimal percent) {
-        if (percent == null) {
-            return BigDecimal.ZERO.setScale(SCALE);
-        }
-        return percent.setScale(SCALE, RoundingMode.HALF_UP);
-    }
-
-    /**
-     * weight x (1 + variance / 100), rounded per record.
-     * TODO(decision CL-01): the FSD proposes rounding each record and adding the rounded values;
-     *  if totals should be rounded once instead, change this and DailyTotal together.
-     */
-    public static BigDecimal afterVariance(BigDecimal weightKg, BigDecimal variancePercent) {
-        // weight x (100 + variance) / 100, so the only rounding is the final one
-        return weightKg.multiply(HUNDRED.add(variancePercent)).divide(HUNDRED, SCALE, RoundingMode.HALF_UP);
-    }
-
     // WE-06 / WH-06: greater than 0 with at most 2 decimals
     public static boolean isValidWeight(BigDecimal weightKg) {
         return weightKg != null && weightKg.signum() > 0 && weightKg.stripTrailingZeros().scale() <= SCALE;
     }
 
     /**
-     * Half / Full Day and overweight (3.3) from the site qty norms at run time (D-05).
-     * total >= full: Full Day, overweight = total - full; otherwise Half Day, overweight = max(0, total - half).
+     * Half / Full Day and overweight (3.3, FSD v2.8 CR-06) from the site norms at run time (D-05).
+     * total >= Day Calculation full-day norm: Full Day, overweight = total - Overweight full-day norm
+     * (not less than 0); otherwise Half Day, overweight = max(0, total - Overweight half-day norm).
      */
-    public static DayResult classify(BigDecimal dailyTotalKg, BigDecimal fullDayQtyKg, BigDecimal halfDayQtyKg) {
+    public static DayResult classify(BigDecimal dailyTotalKg, BigDecimal dayFullNormKg,
+                                     BigDecimal owFullNormKg, BigDecimal owHalfNormKg) {
         BigDecimal total = dailyTotalKg.setScale(SCALE, RoundingMode.HALF_UP);
-        BigDecimal full = fullDayQtyKg.setScale(SCALE, RoundingMode.HALF_UP);
-        if (total.compareTo(full) >= 0) {
-            return new DayResult(DayClassification.FULL_DAY, total.subtract(full));
-        }
-        BigDecimal overHalf = total.subtract(halfDayQtyKg.setScale(SCALE, RoundingMode.HALF_UP));
-        return new DayResult(DayClassification.HALF_DAY,
-                overHalf.signum() > 0 ? overHalf : BigDecimal.ZERO.setScale(SCALE));
+        boolean fullDay = total.compareTo(dayFullNormKg.setScale(SCALE, RoundingMode.HALF_UP)) >= 0;
+        BigDecimal norm = fullDay ? owFullNormKg : owHalfNormKg;
+        BigDecimal over = total.subtract(norm.setScale(SCALE, RoundingMode.HALF_UP));
+        return new DayResult(fullDay ? DayClassification.FULL_DAY : DayClassification.HALF_DAY,
+                over.signum() > 0 ? over : BigDecimal.ZERO.setScale(SCALE));
+    }
+
+    /** Division variance (3.1, CR-02): total x variance / 100, rounded to 2 decimals half up (Proposed). */
+    public static BigDecimal varianceKg(BigDecimal totalKg, BigDecimal variancePercent) {
+        return totalKg.multiply(variancePercent).divide(HUNDRED, SCALE, RoundingMode.HALF_UP);
     }
 
     public record DayResult(DayClassification classification, BigDecimal overweightKg) {}

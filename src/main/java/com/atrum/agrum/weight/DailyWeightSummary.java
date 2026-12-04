@@ -93,7 +93,7 @@ public class DailyWeightSummary extends EstateSecuredEntity {
     @Column(name = "transaction_count", nullable = false)
     private Integer transactionCount;
 
-    // Sum of the rounded weight-after-variance of the counted weighings
+    // Sum of Weight Picked of the counted weighings (no variance, FSD v2.8 CR-02)
     @Column(name = "daily_total_kg", nullable = false, precision = 10, scale = 2)
     private BigDecimal dailyTotalKg;
 

@@ -6,6 +6,8 @@ import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.Filter;
 
+import java.math.BigDecimal;
+
 /**
  * A part of a site; each division has its own fields (FSD D-01). The code is unique within the site
  * (SB-15). Not an EstateSecuredEntity because the site is part of the key; the estate filter is
@@ -34,4 +36,8 @@ public class Division {
 
     @Column(name = "description", nullable = false, length = 50)
     private String description;
+
+    // FSD v2.8 CR-02: applied to the division's daily total in the 10 pm run (3.1), never to single weighings
+    @Column(name = "variance_percent", nullable = false, precision = 6, scale = 2)
+    private BigDecimal variancePercent;
 }

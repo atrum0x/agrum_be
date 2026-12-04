@@ -7,6 +7,7 @@ import com.atrum.agrum.division.Division;
 import com.atrum.agrum.employee.Employee;
 import com.atrum.agrum.estate.Estate;
 import com.atrum.agrum.field.Field;
+import com.atrum.agrum.sundry.SundryRecordService;
 import com.atrum.agrum.user.AppUser;
 import com.atrum.agrum.user.UserService;
 import com.atrum.agrum.weight.WeightRecordRepository;
@@ -48,6 +49,8 @@ class AttendanceCorrectionWeighingsTest {
     private WeightRecordRepository weightRecordRepository;
     @Mock
     private UserService userService;
+    @Mock
+    private SundryRecordService sundryRecordService;
 
     private AttendanceCorrectionService service;
     private Attendance attendance;
@@ -58,7 +61,7 @@ class AttendanceCorrectionWeighingsTest {
     @BeforeEach
     void setUp() {
         service = new AttendanceCorrectionService(attendanceRepository, attendanceCorrectionRepository,
-                siteValidator, weightRecordRepository, userService, JsonMapper.builder().build());
+                siteValidator, weightRecordRepository, userService, sundryRecordService, JsonMapper.builder().build());
 
         Estate s01 = estate("S01");
         Field cp1 = field("CP1", D1);
