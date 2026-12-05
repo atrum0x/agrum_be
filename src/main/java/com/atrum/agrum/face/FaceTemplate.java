@@ -9,7 +9,7 @@ import org.hibernate.annotations.UpdateTimestamp;
 import java.time.Instant;
 
 /**
- * One worker's face for recognition on the weighing screen: the mean ArcFace embedding of the
+ * One worker's face for recognition on the weighing screen: the mean AuraFace embedding of the
  * poses captured on a phone. Registering again replaces it.
  */
 @Entity
