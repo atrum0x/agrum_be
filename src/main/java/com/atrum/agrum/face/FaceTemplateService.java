@@ -27,14 +27,19 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class FaceTemplateService {
 
-    public static final String MODEL = "arcface_512";
+    /**
+     * The model the phones run. Faces from the earlier one ("arcface_512") stay in the table but
+     * can't be compared with these: phones don't get them and the employee page shows the worker as
+     * not registered, so they are registered again.
+     */
+    public static final String MODEL = "auraface_512";
     static final int EMBEDDING_BYTES = 512 * Float.BYTES;
 
     /**
      * Same as the phone's match threshold: a face this close to another employee's face would be
      * identified as them at the scale, so it can't be registered to someone else.
      */
-    static final double SAME_FACE = 0.60;
+    static final double SAME_FACE = 0.40;
 
     private static final Logger log = LoggerFactory.getLogger(FaceTemplateService.class);
 
@@ -47,6 +52,7 @@ public class FaceTemplateService {
     public List<FaceTemplateDto> getTemplates() {
         return faceTemplateRepository.findForEmployedOn(EmploymentStatus.ACTIVE, LocalDate.now(clock))
                 .stream()
+                .filter(FaceTemplateService::isCurrentModel)
                 .map(FaceTemplateService::toDto)
                 .toList();
     }
@@ -95,8 +101,10 @@ public class FaceTemplateService {
         }
 
         Optional<FaceTemplate> existing = faceTemplateRepository.findById(code);
-        // Sent again, or a newer registration from another phone already arrived: keep the newest
-        if (existing.isPresent() && !record.registeredAt().isAfter(existing.get().getRegisteredAt())) {
+        // Sent again, or a newer registration from another phone already arrived: keep the newest.
+        // A face from the earlier model is always replaced.
+        if (existing.isPresent() && isCurrentModel(existing.get())
+                && !record.registeredAt().isAfter(existing.get().getRegisteredAt())) {
             return;
         }
         // A face belongs to one employee; two phones may register it to different ones before they
@@ -120,10 +128,13 @@ public class FaceTemplateService {
         faceTemplateRepository.save(template);
     }
 
-    /** A worker's registered face, for the employee page; empty when they have none. */
+    /**
+     * A worker's registered face, for the employee page; empty when they have none, or only one from
+     * the earlier model (they must register again).
+     */
     @Transactional(readOnly = true)
     public Optional<FaceRegistrationDto> getRegistration(String employeeCode) {
-        return faceTemplateRepository.findById(employeeCode).map(template -> new FaceRegistrationDto(
+        return faceTemplateRepository.findById(employeeCode).filter(FaceTemplateService::isCurrentModel).map(template -> new FaceRegistrationDto(
                 template.getEmployeeCode(),
                 template.getRegisteredAt(),
                 template.getRegisteredBy(),
@@ -141,13 +152,17 @@ public class FaceTemplateService {
         return true;
     }
 
+    private static boolean isCurrentModel(FaceTemplate template) {
+        return MODEL.equals(template.getModel());
+    }
+
     // The closest face of another employee, if it is close enough to be the same person
     private Optional<FaceTemplate> sameFaceAs(String employeeCode, byte[] embedding) {
         float[] candidate = floats(embedding);
         FaceTemplate best = null;
         double bestSimilarity = SAME_FACE;
         for (FaceTemplate other : faceTemplateRepository.findAll()) {
-            if (other.getEmployeeCode().equals(employeeCode) || !MODEL.equals(other.getModel())
+            if (other.getEmployeeCode().equals(employeeCode) || !isCurrentModel(other)
                     || other.getEmbedding() == null || other.getEmbedding().length != EMBEDDING_BYTES) {
                 continue;
             }

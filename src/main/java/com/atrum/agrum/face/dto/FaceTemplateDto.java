@@ -7,7 +7,7 @@ import java.time.Instant;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record FaceTemplateDto(
         String employeeCode,
-        // "arcface_512"
+        // "auraface_512"
         String model,
         // Base64 of 512 float32 values, little-endian
         String embedding,

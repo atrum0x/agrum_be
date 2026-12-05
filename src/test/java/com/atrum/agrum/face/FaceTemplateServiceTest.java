@@ -110,6 +110,7 @@ class FaceTemplateServiceTest {
     void anOlderRegistrationDoesNotReplaceANewerOne_butIsStillSent() {
         FaceTemplate newer = new FaceTemplate();
         newer.setEmployeeCode("E001");
+        newer.setModel(FaceTemplateService.MODEL);
         newer.setRegisteredAt(T0.plusSeconds(60));
         when(faceTemplateRepository.findById("E001")).thenReturn(Optional.of(newer));
 
@@ -185,6 +186,38 @@ class FaceTemplateServiceTest {
         assertThat(registration.sampleCount()).isEqualTo(5);
         assertThat(registration.hasPhoto()).isFalse();
         assertThat(service.getRegistration("NOPE")).isEmpty();
+    }
+
+    @Test
+    void aFaceFromTheEarlierModelCountsAsNotRegistered_andIsReplacedByANewRegistration() {
+        FaceTemplate old = stored("E001", 0, T0.plusSeconds(3600));
+        old.setModel("arcface_512");
+        when(faceTemplateRepository.findById("E001")).thenReturn(Optional.of(old));
+        when(faceTemplateRepository.findAll()).thenReturn(List.of(old));
+        when(faceTemplateRepository.findForEmployedOn(any(), any())).thenReturn(List.of(old));
+
+        assertThat(service.getRegistration("E001")).isEmpty();
+        assertThat(service.getTemplates()).isEmpty();
+
+        // Registered again with the new model, even with an earlier phone clock than the old face
+        List<SyncFaceTemplateResult> results =
+                service.syncTemplates(new SyncFaceTemplateRequest(List.of(face("E001", 0, T0))));
+
+        assertThat(results.getFirst().status()).isEqualTo(SyncStatus.SENT);
+        verify(faceTemplateRepository).save(old);
+        assertThat(old.getModel()).isEqualTo(FaceTemplateService.MODEL);
+    }
+
+    @Test
+    void anotherEmployeesFaceFromTheEarlierModelIsNoDuplicate() {
+        FaceTemplate old = stored("E009", 0, T0);
+        old.setModel("arcface_512");
+        when(faceTemplateRepository.findAll()).thenReturn(List.of(old));
+
+        List<SyncFaceTemplateResult> results =
+                service.syncTemplates(new SyncFaceTemplateRequest(List.of(face("E001", 0, T0))));
+
+        assertThat(results.getFirst().status()).isEqualTo(SyncStatus.SENT);
     }
 
     @Test
